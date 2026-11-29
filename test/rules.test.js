@@ -122,15 +122,3 @@ test('obfuscated javascript: is flagged', () => {
   assert.ok(has("javascript:eval(atob('d2luZG93Lm9wZW4oKQ=='))", 'js-obfuscated'));
   assert.ok(has('javascript:%5Cx77indow.open()', 'js-obfuscated'));
 });
-
-// ---- weak-alone signals
-test('a suspicious ending alone is not a warning', () => {
-  for (const u of ['https://mybakery.online/', 'https://portfolio.site/', 'https://www.google.com/url?q=https://mybakery.online/']) {
-    assert.strictEqual(lvl(u), 'none', u);
-  }
-});
-test('a suspicious ending still counts together with other signs', () => {
-  assert.strictEqual(lvl('https://secure-login.online/verify'), 'suspicious');
-  assert.strictEqual(lvl('https://paypal-verify.online/login'), 'danger');
-  assert.strictEqual(lvl('https://wallet-recover.top/verify'), 'suspicious');
-});

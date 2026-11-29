@@ -70,8 +70,6 @@ test/             Unit tests (node --test test/*.test.js)
 
 Official sites also include the brand's exact name followed by a real country ending (`amazon.de`, `google.co.jp`). Anything between the name and the ending (`amazon-login.de`, `amazon.secure.de`) is flagged, and vanity or abused endings (`.co`, `.io`, `.tk`) don't count as countries.
 
-A scam-heavy ending (`.online`, `.xyz`, `.top` …) is not a warning by itself, since plenty of ordinary sites use these endings. It still adds its 2 points when another sign is present: `mybakery.online` shows nothing, but `secure-login.online/verify` is flagged.
-
 Plain `javascript:void(0)` links and ordinary function calls (`javascript:showMenu()`) are not warnings: normal sites use them for menus, tabs and real close buttons.
 
 Score → level: 0 = no warning signs, 1–2 = caution, 3–5 = suspicious, 6+ = likely dangerous.

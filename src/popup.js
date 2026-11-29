@@ -77,8 +77,7 @@ function check() {
   const a = LinkRules.applyTrust(LinkRules.analyze(v, ''), trusted);
   const dest = LinkRules.destinationOf(a);
   const reasons = a.reasons.filter((r) => r.points > 0 || r.id === 'embedded-redirect' || r.id === 'trusted');
-  const label = a.level === 'none' && a.score > 0 ? 'No strong warning signs' : LABELS[a.level];
-  out.innerHTML = `<b style="color:${COLORS[a.level]}">${label} (score ${a.score})</b>
+  out.innerHTML = `<b style="color:${COLORS[a.level]}">${LABELS[a.level]} (score ${a.score})</b>
     Goes to <b style="display:inline">${esc(dest || '?')}</b>
     ${reasons.length ? `<ul>${reasons.map((r) => `<li>${esc(r.text)}</li>`).join('')}</ul>` : ''}
     ${dest && !a.trusted && a.level !== 'none' ? `<button class="small" id="trustThis">I trust ${esc(dest)}</button>` : ''}`;
