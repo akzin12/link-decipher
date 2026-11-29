@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Inspect Hidden Links — Demo Page</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 860px; margin: 40px auto; padding: 0 20px; color: #222; }
+  h1 { margin-bottom: 4px; } .sub { color: #666; margin-top: 0; }
+  section { border: 1px solid #ddd; border-radius: 10px; padding: 14px 18px; margin: 18px 0; }
+  h2 { font-size: 17px; margin: 0 0 8px; }
+  li { margin: 6px 0; }
+  .email { background: #fafafa; border: 1px solid #e3e3e3; border-radius: 8px; padding: 16px; position: relative; }
+  .btn { display: inline-block; background: #0070ba; color: #fff; padding: 8px 18px; border-radius: 20px; text-decoration: none; }
+  .overlay-wrap { position: relative; padding: 18px; background: #eef4ff; border-radius: 8px; }
+  .overlay-link { position: absolute; inset: 0; opacity: 0; }
+  code { background: #f3f3f3; padding: 1px 5px; border-radius: 4px; font-size: 14px; }
+  p.note { font-size: 13px; color: #777; }
+</style>
+</head>
+<body>
+<h1>Inspect Hidden Links — Demo</h1>
+<p class="sub">Hover over (or Tab to) each link. None of these links are opened by the extension; most use fake domains.</p>
+
+<section>
+  <h2>1. Normal links</h2>
+  <ul>
+    <li><a href="https://en.wikipedia.org/wiki/Phishing">Wikipedia: Phishing</a></li>
+    <li><a href="https://www.paypal.com/signin">Log in to PayPal</a> (official)</li>
+    <li><a href="https://accounts.google.com/signin">Google sign-in</a> (official)</li>
+  </ul>
+  <p class="note">Tip: enable "Also show safe links" in the popup to see the destination for these too.</p>
+</section>
+
+<section>
+  <h2>2. The text lies about the destination</h2>
+  <ul>
+    <li><a href="https://chase-secure-alerts.top/session">https://www.chase.com/account</a></li>
+    <li>Visit <a href="https://bit-store.example-mirror.xyz/">www.amazon.com</a> for your refund.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>3. Address tricks</h2>
+  <ul>
+    <li><a href="https://www.paypal.com@login-verify.cc/webscr">Account verification</a> — the "@" trick</li>
+    <li><a href="https://paypa1.com/signin">Sign in</a> — look-alike spelling (1 instead of l)</li>
+    <li><a href="https://xn--pple-43d.com/id">Apple ID</a> — Cyrillic "а" in apple (punycode)</li>
+    <li><a href="https://secure-paypal.account-update.xyz/login">Update account</a> — brand in subdomain</li>
+    <li><a href="http://185.243.115.84/office365/login.php">Office 365 login</a> — bare IP address</li>
+    <li><a href="https://microsoft-docs-share.netlify.app/verify">Shared document</a> — free hosting + brand</li>
+    <li><a href="https://login.microsoftonline.com.auth.session.verify-id.click/">Microsoft login</a> — long subdomain chain</li>
+  </ul>
+</section>
+
+<section>
+  <h2>4. Redirects &amp; tracking</h2>
+  <ul>
+    <li><a href="https://www.google.com/url?q=https://www.uic.edu/&amp;sa=D">Google redirect to UIC</a> — benign tracker</li>
+    <li><a href="https://www.google.com/url?q=https%3A%2F%2Fwallet-recover.top%2Fverify&amp;sa=D">Google redirect to …</a> — open redirect abused</li>
+    <li><a href="https://l.facebook.com/l.php?u=https%3A%2F%2Fwww.nytimes.com%2F">Facebook outbound link</a></li>
+    <li><a href="https://bit.ly/3U7fTzD">bit.ly short link</a> (placeholder — replace with your own short link before presenting)</li>
+    <li><a href="https://tinyurl.com/2p8xkz9h">tinyurl short link</a></li>
+  </ul>
+</section>
+
+<section>
+  <h2>5. Hidden overlays (clickjacking-style)</h2>
+  <div class="overlay-wrap">
+    Read our <b>privacy policy</b> — this whole box is secretly a link.
+    <a class="overlay-link" href="https://free-gift-claim.top/win" aria-label="gift">gift</a>
+  </div>
+  <div class="email" style="margin-top:14px">
+    <b>From:</b> PayPal Service &lt;service@paypal.com&gt;<br>
+    Your account has been limited. <a class="btn" href="https://paypal-resolution-center.support/case/88213">Resolve now</a>
+  </div>
+</section>
+
+<section>
+  <h2>6. Dangerous link types</h2>
+  <ul>
+    <li><a href="https://invoice-dl.shop/files/Invoice_2026.pdf.exe">Invoice_2026.pdf</a> — executable download</li>
+    <li><a href="data:text/html;base64,PGgxPkZha2UgbG9naW48L2gxPg==">Open secure message</a> — data: link</li>
+    <li><a href="http://192.168.1.1/admin">Router admin</a> — private network address</li>
+  </ul>
+</section>
+
+<section>
+  <h2>7. Stress test</h2>
+  <button id="gen">Add 5,000 links</button> <span id="cnt"></span>
+  <div id="many" style="columns: 4; font-size: 12px"></div>
+  <script>
+    document.getElementById('gen').onclick = () => {
+      const t0 = performance.now();
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < 5000; i++) {
+        const a = document.createElement('a');
+        a.href = i % 7 === 0 ? `https://secure-paypal${i}.xyz/login` : `https://example.org/page/${i}`;
+        a.textContent = 'link ' + i;
+        frag.appendChild(a); frag.appendChild(document.createElement('br'));
+      }
+      document.getElementById('many').appendChild(frag);
+      document.getElementById('cnt').textContent = `added in ${(performance.now() - t0).toFixed(0)} ms — hover any link; the extension adds no per-link work.`;
+    };
+  </script>
+</section>
+</body>
+</html>

@@ -1,0 +1,86 @@
+# Inspect Hidden Links
+
+A Chrome extension (Manifest V3) that explains, in plain language, where a link really goes and why it may be dangerous, **before** you click it. It uses deterministic local rules, with no AI and no external threat-intelligence service.
+
+CS 487 Final Project, Startup track. Aye Kyawt Zin (azin2).
+
+## Install (2 minutes)
+
+1. Open `chrome://extensions` and turn on **Developer mode** (top right).
+2. Click **Load unpacked** and select the `src/` folder.
+3. To use the demo page, open the extension's **Details** and turn on **Allow access to file URLs**.
+   Or serve it instead: `cd demo && python3 -m http.server 8000`, then open http://localhost:8000/demo.html.
+4. Hover over links, or move to them with Tab. Click the toolbar icon for settings and a "paste a link to check" box.
+   For the demo, turn on **Show timing** to display analysis latency in each tooltip.
+
+> The two short links in `demo/demo.html` are placeholders. Before you present, make your own bit.ly or tinyurl link
+> (for example, to uic.edu) and paste it in, so the live unshortening demo resolves to a real page.
+
+## Project layout
+
+```
+src/
+  manifest.json   MV3 manifest
+  rules.js        Rules engine: a pure function, shared by the extension and the evaluation
+  content.js      Hover/focus detection, DOM overlay checks, tooltip (Shadow DOM)
+  background.js   Safe short-link resolver (service worker)
+  popup.html/js   Settings and manual link checker
+demo/demo.html    Demo page covering every rule, plus a 5,000-link stress test
+eval/             Evaluation: benign.txt, get_malicious.sh, run_eval.js
+test/             Unit tests (node --test test/*.test.js)
+```
+
+## Architecture
+
+```
+ web page (untouched)            content script (isolated world)             background service worker
+ ───────────────────   hover →   ───────────────────────────────    short   ─────────────────────────────
+  <a href=...>                    read href + visible text           links   HEAD only, no cookies/referrer
+                                  rules.js analyze()  (~0.1 ms)    ───────→  ≤ 5 hops, 4 s timeout
+                                  DOM checks (invisible/overlay)             private IPs blocked by DNR
+                                  tooltip in closed Shadow DOM    ←───────  returns redirect chain
+```
+
+* **Delegated events**: there is one listener per page, not one per link, so a page with 5,000 links costs nothing until you hover.
+* **No page scripts run, and no page content is downloaded.** The content script runs in Chrome's isolated world and only reads `href` and text. The resolver sends `HEAD` requests, which return headers and no body.
+* **SSRF guard**: each hop is checked against private, loopback and link-local ranges. MV3 `webRequest` can only observe, so by the time it sees a bad hop the request may already be in flight. A `declarativeNetRequest` session rule therefore makes Chrome block the extension's own requests to private ranges (verified in testing: the private target received **zero** requests).
+
+## Rules
+
+| Rule | Points | Example |
+|---|---|---|
+| Link text shows a different domain than the href | 6 | text `www.chase.com` → `chase-alerts.top` |
+| `@` in the URL (userinfo trick) | 6 | `paypal.com@evil.cc` |
+| Look-alike brand domain (homoglyphs, 1 edit away) | 6 | `paypa1.com`, `arnazon-orders.com` |
+| `data:` link | 6 | page embedded in the link |
+| Brand name in the host of an unrelated site | 5 | `secure-paypal.account-update.xyz` |
+| Invisible link over page content (opacity < 0.1) | 5 | clickjacking overlay |
+| Bare IP address | 4 | `http://185.243.115.84/login.php` |
+| Punycode / international look-alike characters | 4 | `xn--pple-43d.com` |
+| Brand in path + login words | 3 | `site.com/paypal/login` |
+| Suspicious TLD, many subdomains, credential words on untrusted host | 2 | `.top`, `.xyz`, `.click` |
+| Executable download | 2 | `Invoice.pdf.exe` |
+| Free hosting, http, shortener, hyphens, odd port, long/encoded URL | 1 | `*.netlify.app`, `bit.ly` |
+| Tracking redirect (`?url=`, `?q=`, `?u=` …) | follows target | `google.com/url?q=…` → rules applied to the final destination |
+
+Score → level: 0 = no warning signs, 1–2 = caution, 3–5 = suspicious, 6+ = likely dangerous.
+The evaluation counts a link as **flagged** when its score is 3 or more.
+
+## Evaluation
+
+```bash
+bash eval/get_malicious.sh      # downloads 35 OpenPhish + 15 URLhaus URLs as text (never opens them)
+node eval/run_eval.js           # detection rate, false-positive rate, per-rule hits, latency
+node eval/run_eval.js --threshold 6
+```
+
+Results are written to `eval/results.csv` and `eval/results.json`. If `malicious.txt` is missing, the script falls back to
+`synthetic_malicious.txt`. Those are hand-written test cases, **not** a real dataset, so don't report numbers from them.
+
+## Known limitations (good material for the slides)
+
+* An extension can't do its own DNS lookups, so a public hostname that resolves to a private IP (DNS rebinding) is only caught by Chrome's own protections, not by this extension's rules.
+* Brand and TLD lists are hand-maintained. New brands and new TLDs need updates.
+* Legitimate internationalized domains (e.g. `bücher.ch`) are flagged, a known false positive.
+* Pages that rewrite `href` on mousedown (JavaScript redirects) can't be inspected before the click.
+* Attackers who know the rules can avoid them, e.g. with a fresh `.com` domain that has no brand name in it.

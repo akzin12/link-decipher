@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { width: 290px; margin: 0; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1a1a1a; }
+  header { padding: 12px 14px; background: #1a3c6e; color: #fff; }
+  header h1 { font-size: 15px; margin: 0; }
+  header p { margin: 2px 0 0; font-size: 11px; opacity: .8; }
+  main { padding: 8px 14px 4px; }
+  label { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0; cursor: pointer; }
+  label small { display: block; color: #666; font-size: 11px; }
+  input { margin-top: 2px; }
+  .test { display: flex; gap: 6px; margin: 8px 0 4px; }
+  .test input { flex: 1; padding: 5px 6px; font: inherit; border: 1px solid #ccc; border-radius: 6px; margin: 0; }
+  .test button { padding: 5px 10px; border: 0; border-radius: 6px; background: #1a3c6e; color: #fff; cursor: pointer; }
+  #out { font-size: 12px; margin: 6px 0 10px; }
+  #out b { display: block; }
+  #out ul { margin: 4px 0; padding-left: 18px; }
+  footer { padding: 6px 14px 10px; font-size: 10px; color: #888; border-top: 1px solid #eee; }
+</style>
+</head>
+<body>
+  <header><h1>Inspect Hidden Links</h1><p>Local rules · no AI · no tracking</p></header>
+  <main>
+    <label><input type="checkbox" id="enabled"><span>Inspect links on hover<small>Show a warning when you point at a risky link.</small></span></label>
+    <label><input type="checkbox" id="showSafe"><span>Also show safe links<small>Always display where a link really goes.</small></span></label>
+    <label><input type="checkbox" id="resolveShortLinks"><span>Unshorten short links<small>Follows up to 5 redirects with header-only requests. No cookies, no page content.</small></span></label>
+    <label><input type="checkbox" id="showTiming"><span>Show timing (demo mode)</span></label>
+    <div class="test"><input id="url" placeholder="Paste a link to check…"><button id="check">Check</button></div>
+    <div id="out"></div>
+  </main>
+  <footer>All link analysis happens on your device.</footer>
+  <script src="rules.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
