@@ -77,6 +77,10 @@ The evaluation counts a link as **flagged** when its score is 3 or more.
 
 ## Evaluation
 
+URLhaus now requires a free Auth-Key. Create one at https://auth.abuse.ch/, then
+`cp eval/.env.example eval/.env` and paste it after `URLHAUS_AUTH_KEY=`. `eval/.env` is git-ignored.
+Without a key the script still runs, using OpenPhish only.
+
 ```bash
 bash eval/get_malicious.sh      # downloads 35 OpenPhish + 15 URLhaus URLs as text (never opens them)
 node eval/run_eval.js           # detection rate, false-positive rate, per-rule hits, latency

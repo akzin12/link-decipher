@@ -2,3 +2,10 @@
 node_modules/
 eval/results.csv
 eval/results.json
+
+# Secrets (URLhaus Auth-Key) and raw threat-feed downloads
+.env
+*.env
+eval/openphish_raw.txt
+eval/urlhaus_raw.txt
+eval/urlhaus_raw.json
