@@ -1,2 +1,4 @@
 .DS_Store
 node_modules/
+eval/results.csv
+eval/results.json

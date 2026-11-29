@@ -41,3 +41,41 @@ test('private target guard', () => {
   }
   for (const u of ['https://bit.ly/x', 'https://10.example.com/']) assert.ok(!R.isPrivateTarget(u), u);
 });
+
+// ---- false-positive fixes
+test('brand country sites are official', () => {
+  for (const u of ['https://www.amazon.fr/', 'https://www.amazon.co.jp/', 'https://mail.google.co.jp/', 'https://www.paypal.de/', 'https://www.amazon.com.br/']) {
+    assert.strictEqual(lvl(u), 'none', u);
+  }
+});
+test('anything between the brand and the country ending is flagged', () => {
+  for (const u of ['https://amazon-login.de/', 'https://amazon.secure.de/', 'https://amazon.com.evil.fr/', 'https://www.amazon.co.xyz/']) {
+    assert.ok(has(u, 'brand-in-host'), u);
+  }
+});
+test('vanity and abused ccTLDs are not treated as country sites', () => {
+  for (const u of ['https://amazon.co/', 'https://amazon.io/', 'https://amazon.tk/']) assert.ok(lvl(u) !== 'none', u);
+});
+test('ordinary words are not look-alikes', () => {
+  for (const u of ['https://www.finance.com/', 'https://cloud.com/', 'https://my-cloud-backup.com/', 'https://twister.com/']) {
+    assert.ok(!has(u, 'typosquat'), u);
+  }
+});
+test('one-letter typos are still caught', () => {
+  for (const u of ['https://paypall.com/', 'https://binanse.com/', 'https://goggle.com/']) assert.ok(has(u, 'typosquat'), u);
+});
+test('brand-owned domains', () => {
+  for (const u of ['https://www.githubstatus.com/', 'https://googleblog.com/']) assert.strictEqual(lvl(u), 'none', u);
+});
+test('same company is not a text mismatch', () => {
+  assert.ok(!has('https://x.com/a', 'text-mismatch', 'twitter.com/a'));
+  assert.ok(!has('https://www.amazon.co.uk/', 'text-mismatch', 'amazon.com'));
+  assert.ok(has('https://evil.top/', 'text-mismatch', 'amazon.de'));
+});
+test('international domains: only mixed alphabets are flagged', () => {
+  assert.strictEqual(R._internal.punycodeDecode('bcher-kva'), 'bücher');
+  for (const u of ['https://xn--bcher-kva.ch/', 'https://xn--d1acpjx3f.xn--p1ai/']) assert.ok(!has(u, 'punycode'), u); // bücher.ch, яндекс.рф
+  assert.ok(has('https://xn--pple-43d.com/', 'punycode'));      // Cyrillic а + Latin pple
+  assert.ok(has('https://xn--80ak6aa92e.com/', 'punycode'));    // all-Cyrillic "аррӏе"
+  assert.ok(has('https://xn--80ak6aa92e.com/', 'typosquat'));   // ...and it reads as "apple"
+});

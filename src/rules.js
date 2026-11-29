@@ -36,6 +36,8 @@
     'co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'ltd.uk', 'me.uk', 'com.au', 'net.au', 'org.au',
     'edu.au', 'gov.au', 'co.jp', 'ne.jp', 'or.jp', 'co.in', 'gov.in', 'com.br', 'com.cn',
     'co.nz', 'co.za', 'com.mx', 'com.tr', 'com.sg', 'com.hk', 'co.kr', 'com.tw', 'com.ar',
+    'com.my', 'co.id', 'co.il', 'com.ph', 'co.th', 'com.vn', 'com.pk', 'com.ng', 'co.ke',
+    'com.eg', 'com.sa', 'com.pe', 'com.ua', 'co.at',
     'github.io', 'herokuapp.com', 'vercel.app', 'netlify.app', 'pages.dev', 'web.app',
     'firebaseapp.com', 'blogspot.com', 'azurewebsites.net', 'appspot.com', 'workers.dev',
     'glitch.me', 'repl.co', 'weebly.com', 'wixsite.com', '000webhostapp.com', 'ngrok.io',
@@ -58,7 +60,9 @@
     microsoft: ['microsoft.com', 'live.com', 'office.com', 'microsoftonline.com', 'outlook.com', 'sharepoint.com', 'aka.ms', 'msn.com'],
     office365: ['office.com', 'microsoft.com', 'microsoftonline.com', 'office365.com'],
     outlook: ['outlook.com', 'live.com', 'office.com', 'microsoft.com'],
-    google: ['google.com', 'youtube.com', 'gmail.com', 'goo.gl', 'g.co', 'googleusercontent.com', 'googleadservices.com', 'google.co.uk'],
+    google: ['google.com', 'youtube.com', 'gmail.com', 'goo.gl', 'g.co', 'googleusercontent.com', 'googleadservices.com', 'googleblog.com', 'withgoogle.com', 'google.dev'],
+    youtube: ['youtube.com', 'youtu.be', 'google.com'],
+    twitter: ['twitter.com', 'x.com', 't.co'],
     gmail: ['gmail.com', 'google.com'],
     amazon: ['amazon.com', 'amazon.co.uk', 'amazon.de', 'amzn.to', 'amazonaws.com', 'amazon.ca'],
     netflix: ['netflix.com'],
@@ -82,13 +86,27 @@
     fedex: ['fedex.com'],
     dhl: ['dhl.com', 'dhl.de'],
     adobe: ['adobe.com'],
-    github: ['github.com', 'githubusercontent.com', 'github.io'],
+    github: ['github.com', 'githubusercontent.com', 'github.io', 'githubstatus.com', 'githubassets.com'],
     venmo: ['venmo.com'],
     zelle: ['zellepay.com'],
     ebay: ['ebay.com'],
     walmart: ['walmart.com'],
     irs: ['irs.gov'],
   };
+
+  // Country endings a brand may use for its local site (amazon.de, amazon.co.jp).
+  // Only real country markets: "vanity" ccTLDs sold as generic endings (.co, .io, .me,
+  // .ly, .to, .tv, .ai, .cc ...) and the free abuse-heavy ones (.tk, .ml, .ga ...) are left out.
+  const COUNTRY_CODES = new Set([
+    'uk', 'de', 'fr', 'it', 'es', 'nl', 'be', 'at', 'ch', 'se', 'no', 'dk', 'fi', 'ie', 'pl',
+    'pt', 'cz', 'sk', 'gr', 'hu', 'ro', 'bg', 'hr', 'si', 'lt', 'lv', 'ee', 'is', 'lu', 'ca',
+    'mx', 'br', 'ar', 'cl', 'pe', 'jp', 'cn', 'in', 'au', 'nz', 'sg', 'hk', 'tw', 'kr', 'za',
+    'tr', 'ae', 'sa', 'eg', 'il', 'ru', 'ua', 'id', 'my', 'ph', 'th', 'vn', 'pk', 'ng', 'ke',
+  ]);
+
+  // Ordinary words one letter away from a brand that the first-letter rule doesn't
+  // already exclude (found by scanning a 233k-word English dictionary).
+  const NOT_LOOKALIKES = new Set(['twister', 'papal', 'titter', 'amazona']);
 
   const CREDENTIAL_WORDS = [
     'login', 'log-in', 'signin', 'sign-in', 'verify', 'verification', 'account', 'password',
@@ -158,8 +176,112 @@
       .replace(/4/g, 'a').replace(/5/g, 's').replace(/7/g, 't').replace(/\$/g, 's');
   }
 
+  /** True for a real country ending: "de", "uk", or "co.jp" / "com.au" style. */
+  function isCountrySuffix(suffix) {
+    if (COUNTRY_CODES.has(suffix)) return true;
+    const p = suffix.split('.');
+    return p.length === 2 && (p[0] === 'co' || p[0] === 'com') && COUNTRY_CODES.has(p[1]);
+  }
+
+  /**
+   * Official if the domain is one of the brand's listed domains, or the brand's exact
+   * name directly followed by a country ending (amazon.de, amazon.co.jp). Anything in
+   * between (amazon-login.de, amazon.secure.de, amazon.com.evil.fr) is not official.
+   */
   function isOfficial(brand, domain) {
-    return BRANDS[brand].some((d) => domain === d || domain.endsWith('.' + d));
+    if (BRANDS[brand].some((d) => domain === d || domain.endsWith('.' + d))) return true;
+    const suffix = publicSuffixOf(domain);
+    if (!isCountrySuffix(suffix)) return false;
+    const label = domain.slice(0, domain.length - suffix.length - 1);
+    return label === brand || label === BRANDS[brand][0].split('.')[0];
+  }
+
+  /** Two domains belong to the same company (amazon.com / amazon.de, twitter.com / x.com). */
+  function sameOwner(a, b) {
+    if (a === b) return true;
+    return Object.keys(BRANDS).some((brand) => isOfficial(brand, a) && isOfficial(brand, b));
+  }
+
+  // ---- internationalized domain names
+
+  /** RFC 3492 punycode decoder ("pple-43d" -> "аpple"). Returns null if malformed. */
+  function punycodeDecode(input) {
+    const base = 36, tMin = 1, tMax = 26, skew = 38, damp = 700;
+    const adapt = (delta, numPoints, first) => {
+      delta = first ? Math.floor(delta / damp) : delta >> 1;
+      delta += Math.floor(delta / numPoints);
+      let k = 0;
+      while (delta > ((base - tMin) * tMax) >> 1) { delta = Math.floor(delta / (base - tMin)); k += base; }
+      return k + Math.floor(((base - tMin + 1) * delta) / (delta + skew));
+    };
+    let n = 128, i = 0, bias = 72;
+    const out = [];
+    const b = Math.max(0, input.lastIndexOf('-'));
+    for (let j = 0; j < b; j++) out.push(input.charCodeAt(j));
+    for (let idx = b > 0 ? b + 1 : 0; idx < input.length;) {
+      const oldi = i;
+      let w = 1;
+      for (let k = base; ; k += base) {
+        if (idx >= input.length) return null;
+        const c = input.charCodeAt(idx++);
+        const d = c >= 48 && c <= 57 ? c - 22 : c >= 97 && c <= 122 ? c - 97 : c >= 65 && c <= 90 ? c - 65 : base;
+        if (d >= base) return null;
+        i += d * w;
+        const t = k <= bias ? tMin : k >= bias + tMax ? tMax : k - bias;
+        if (d < t) break;
+        w *= base - t;
+      }
+      const len = out.length + 1;
+      bias = adapt(i - oldi, len, oldi === 0);
+      n += Math.floor(i / len);
+      i %= len;
+      if (n > 0x10ffff) return null;
+      out.splice(i++, 0, n);
+    }
+    return String.fromCodePoint(...out);
+  }
+
+  function decodeLabel(label) {
+    return label.startsWith('xn--') ? (punycodeDecode(label.slice(4)) || label) : label;
+  }
+
+  // Cyrillic / Greek letters that look identical to Latin ones.
+  const CONFUSABLES = {
+    'а': 'a', 'е': 'e', 'о': 'o', 'р': 'p', 'с': 'c', 'у': 'y', 'х': 'x', 'і': 'i', 'ј': 'j',
+    'ԁ': 'd', 'һ': 'h', 'ӏ': 'l', 'ѕ': 's', 'ԛ': 'q', 'ԝ': 'w', 'ь': 'b', 'п': 'n', 'т': 't', 'к': 'k', 'м': 'm', 'в': 'b', 'н': 'h',
+    'ο': 'o', 'α': 'a', 'ν': 'v', 'ι': 'i', 'κ': 'k', 'τ': 't', 'ρ': 'p', 'υ': 'u', 'ε': 'e', 'χ': 'x', 'β': 'b',
+  };
+
+  function scriptOf(ch) {
+    const c = ch.codePointAt(0);
+    if (c < 0x80) return /[a-z]/.test(ch) ? 'latin' : null; // digits and "-" are neutral
+    if ((c >= 0xc0 && c <= 0x24f) || (c >= 0x1e00 && c <= 0x1eff)) return 'latin';
+    if (c >= 0x370 && c <= 0x3ff) return 'greek';
+    if (c >= 0x400 && c <= 0x52f) return 'cyrillic';
+    return 'other';
+  }
+
+  /**
+   * A decoded label is deceptive if it mixes Latin with Cyrillic/Greek ("аpple"), or is
+   * written entirely in letters that imitate Latin ones ("аррӏе"). A domain fully in one
+   * real script (bücher.ch, яндекс.рф, 例子.中国) is not deceptive.
+   */
+  function isDeceptiveLabel(decoded) {
+    const chars = [...decoded];
+    const scripts = new Set(chars.map(scriptOf).filter(Boolean));
+    const lookalikeScripts = ['cyrillic', 'greek'].filter((s) => scripts.has(s));
+    if (lookalikeScripts.length && (scripts.has('latin') || lookalikeScripts.length > 1)) return true;
+    if (lookalikeScripts.length) {
+      const letters = chars.filter((c) => scriptOf(c));
+      return letters.length > 0 && letters.every((c) => CONFUSABLES[c]);
+    }
+    return false;
+  }
+
+  /** What a label looks like to a reader: accents dropped, look-alike letters mapped to Latin. */
+  function skeleton(decoded) {
+    return [...decoded.normalize('NFD').replace(/[̀-ͯ]/g, '')]
+      .map((c) => CONFUSABLES[c] || c).join('').toLowerCase();
   }
 
   function domainFromText(text) {
@@ -260,7 +382,8 @@
     }
 
     // 3. Punycode / internationalized look-alike domains
-    if (labels.some((l) => l.startsWith('xn--'))) {
+    //    Only when letters from different alphabets are mixed, not for every non-English domain.
+    if (labels.some((l) => l.startsWith('xn--') && isDeceptiveLabel(decodeLabel(l)))) {
       add('punycode', 4, 'The address uses special international characters that can imitate normal letters (e.g. Cyrillic "а" vs Latin "a").');
     }
 
@@ -273,12 +396,17 @@
         if (isOfficial(brand, domain)) continue;
 
         // 4a. look-alike of the brand in any part of the main domain name
-        const tokens = [domainLabel.replace(/-/g, '')].concat(domainLabel.split('-'));
+        //     The label is compared as it looks on screen (international letters mapped to Latin).
+        const visible = skeleton(decodeLabel(domainLabel));
+        const tokens = [visible.replace(/-/g, '')].concat(visible.split('-'));
         const lookalike = tokens.some((t) => {
-          if (!t || t === brand || t.length < 4) return false;
+          if (!t || t.length < 4 || NOT_LOOKALIKES.has(t)) return false;
+          if (t === brand) return visible !== domainLabel; // exact name, but spelled with look-alike characters
           const variants = [normalizeHomoglyphs(t), normalizeHomoglyphs(t.replace(/1/g, 'i')), normalizeHomoglyphs(t.replace(/0/g, 'o').replace(/1/g, 'i').replace(/rn/g, 'm'))];
           if (variants.includes(brand)) return true;
-          return brand.length >= 6 && (levenshtein(t, brand) === 1 || variants.some((v) => levenshtein(v, brand) === 1));
+          // One-letter typos: the first letter must match (finance/binance and
+          // cloud/icloud are different words, not typos).
+          return brand.length >= 6 && [t].concat(variants).some((v) => v[0] === brand[0] && levenshtein(v, brand) === 1);
         });
         if (lookalike) {
           add('typosquat', 6, `"${domain}" looks like ${brand} but is not an official ${brand} website.`);
@@ -376,7 +504,7 @@
       const shownDomain = registrableDomain(shownHost);
       const realDomains = [domain];
       if (embeddedTarget) realDomains.push(embeddedTarget.domain);
-      if (shownDomain && !realDomains.includes(shownDomain) && !isShortener) {
+      if (shownDomain && !realDomains.some((d) => sameOwner(shownDomain, d)) && !isShortener) {
         add('text-mismatch', 6, `The link text says "${shownDomain}" but it actually goes to ${embeddedTarget ? embeddedTarget.domain : domain}.`);
       }
     }
@@ -423,7 +551,7 @@
     return false;
   }
 
-  const api = { analyze, registrableDomain, isPrivateTarget, levelFor, SHORTENERS, _internal: { levenshtein, normalizeHomoglyphs, domainFromText } };
+  const api = { analyze, registrableDomain, isPrivateTarget, levelFor, SHORTENERS, _internal: { levenshtein, normalizeHomoglyphs, domainFromText, punycodeDecode, isDeceptiveLabel, isOfficial, sameOwner } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.LinkRules = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

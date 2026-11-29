@@ -51,17 +51,19 @@ test/             Unit tests (node --test test/*.test.js)
 |---|---|---|
 | Link text shows a different domain than the href | 6 | text `www.chase.com` → `chase-alerts.top` |
 | `@` in the URL (userinfo trick) | 6 | `paypal.com@evil.cc` |
-| Look-alike brand domain (homoglyphs, 1 edit away) | 6 | `paypa1.com`, `arnazon-orders.com` |
+| Look-alike brand domain (homoglyphs, 1 edit away with the same first letter) | 6 | `paypa1.com`, `arnazon-orders.com` |
 | `data:` link | 6 | page embedded in the link |
 | Brand name in the host of an unrelated site | 5 | `secure-paypal.account-update.xyz` |
 | Invisible link over page content (opacity < 0.1) | 5 | clickjacking overlay |
 | Bare IP address | 4 | `http://185.243.115.84/login.php` |
-| Punycode / international look-alike characters | 4 | `xn--pple-43d.com` |
+| International address mixing alphabets (e.g. Cyrillic + Latin) | 4 | `xn--pple-43d.com` (аpple) |
 | Brand in path + login words | 3 | `site.com/paypal/login` |
 | Suspicious TLD, many subdomains, credential words on untrusted host | 2 | `.top`, `.xyz`, `.click` |
 | Executable download | 2 | `Invoice.pdf.exe` |
 | Free hosting, http, shortener, hyphens, odd port, long/encoded URL | 1 | `*.netlify.app`, `bit.ly` |
 | Tracking redirect (`?url=`, `?q=`, `?u=` …) | follows target | `google.com/url?q=…` → rules applied to the final destination |
+
+Official sites also include the brand's exact name followed by a real country ending (`amazon.de`, `google.co.jp`). Anything between the name and the ending (`amazon-login.de`, `amazon.secure.de`) is flagged, and vanity or abused endings (`.co`, `.io`, `.tk`) don't count as countries.
 
 Score → level: 0 = no warning signs, 1–2 = caution, 3–5 = suspicious, 6+ = likely dangerous.
 The evaluation counts a link as **flagged** when its score is 3 or more.
@@ -81,6 +83,6 @@ Results are written to `eval/results.csv` and `eval/results.json`. If `malicious
 
 * An extension can't do its own DNS lookups, so a public hostname that resolves to a private IP (DNS rebinding) is only caught by Chrome's own protections, not by this extension's rules.
 * Brand and TLD lists are hand-maintained. New brands and new TLDs need updates.
-* Legitimate internationalized domains (e.g. `bücher.ch`) are flagged, a known false positive.
+* A brand's exact name followed by a real country ending (`amazon.de`, `amazon.co.jp`) is treated as official. Most brands own their country domains, but not every one, so a scammer who registers an unclaimed one (e.g. `chase.pl`) would not be flagged.
 * Pages that rewrite `href` on mousedown (JavaScript redirects) can't be inspected before the click.
 * Attackers who know the rules can avoid them, e.g. with a fresh `.com` domain that has no brand name in it.
