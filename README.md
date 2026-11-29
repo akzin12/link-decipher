@@ -1,4 +1,4 @@
-# Inspect Hidden Links
+# Link Decipher
 
 A Chrome extension (Manifest V3) that explains, in plain language, where a link really goes and why it may be dangerous, **before** you click it. It uses deterministic local rules, with no AI and no external threat-intelligence service.
 

@@ -1,5 +1,5 @@
 /*
- * Inspect Hidden Links — deterministic rules engine.
+ * Link Decipher — deterministic rules engine.
  *
  * Pure function, no network, no DOM. Runs in the browser (content script)
  * and in Node (evaluation script), so the exact same rules are evaluated

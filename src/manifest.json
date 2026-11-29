@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Inspect Hidden Links",
+  "name": "Link Decipher",
   "version": "1.0.0",
   "description": "Explains in plain language where a link really goes and why it may be dangerous \u2014 before you click. Local rules, no AI, no tracking.",
   "permissions": [
@@ -29,7 +29,7 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Inspect Hidden Links"
+    "default_title": "Link Decipher"
   },
   "icons": {
     "16": "icons/icon16.png",

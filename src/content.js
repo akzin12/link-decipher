@@ -1,5 +1,5 @@
 /*
- * Inspect Hidden Links — content script.
+ * Link Decipher — content script.
  *
  * Runs in Chrome's isolated world: it never executes page scripts and never
  * fetches anything itself. It reads the link's href/text, runs the local
@@ -8,8 +8,8 @@
  */
 (() => {
   'use strict';
-  if (window.__inspectHiddenLinks) return;
-  window.__inspectHiddenLinks = true;
+  if (window.__linkDecipher) return;
+  window.__linkDecipher = true;
 
   const HOVER_DELAY_MS = 250;
   const settings = { showSafe: false, resolveShortLinks: true, showTiming: false, enabled: true };

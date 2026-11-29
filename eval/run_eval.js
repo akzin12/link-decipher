@@ -72,7 +72,7 @@ const summary = {
   ruleHits,
 };
 
-console.log(`\n=== Inspect Hidden Links — evaluation (flag if score >= ${THRESHOLD}) ===`);
+console.log(`\n=== Link Decipher — evaluation (flag if score >= ${THRESHOLD}) ===`);
 console.log(`Malicious URLs: ${sets.malicious.length}   Benign URLs: ${sets.benign.length}`);
 console.log(`\n                 flagged   not flagged`);
 console.log(`  malicious      ${String(tp).padStart(5)}     ${String(fn).padStart(5)}`);

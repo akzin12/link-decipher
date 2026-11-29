@@ -1,5 +1,5 @@
 /*
- * Inspect Hidden Links — background service worker.
+ * Link Decipher — background service worker.
  *
  * Safe redirect resolver for shortened links:
  *   - HEAD requests only (no page body is downloaded)
