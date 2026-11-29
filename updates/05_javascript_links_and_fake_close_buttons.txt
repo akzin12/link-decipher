@@ -1,0 +1,32 @@
+Step 05 - Stop flagging javascript:void(0); detect fake ad close buttons
+Date: 2026-11-29   Commit: 8cb383f
+
+Problem
+- Every javascript:void(0) link got a warning, including real menus, tabs and close buttons.
+- Goal: keep warning about FAKE ad close buttons.
+
+Why it's safe
+- javascript:void(0) does nothing by itself. The danger of a fake close button is what it
+  opens, so the check now looks at behaviour instead of the href.
+
+What changed
+- rules.js:
+  - javascript:void(0), javascript:;, javascript:showMenu() -> no warning.
+  - javascript: code that opens a URL (window.open('https://...')) -> analyzed like a link to that site.
+  - Hidden/encoded code (eval, atob, unescape, fromCharCode, \x..) -> flagged (3 points).
+- content.js (new page check):
+  - A link that LOOKS like a close button ("✕", "×", "Close", "Skip ad", aria-label/class "close")
+    but opens ANOTHER site -> Likely dangerous (6 points).
+  - A close button whose href does nothing but whose inline onclick opens another site
+    -> Suspicious (5 points).
+  - Close links that stay on the same site, or use void(0) / "#", stay silent.
+  - Tooltip shows "Runs code on this page" instead of "javascript:".
+- demo.html: new section 7 with one real and two fake close buttons.
+
+Testing
+- 26 unit tests pass; 13 simulated-browser checks pass ("Closet sale" is not a close button,
+  highlight mode outlines only the fake one).
+
+Limitation
+- Close buttons made from <div>/<button>, or with click handlers added by page scripts,
+  can't be inspected without running page code.

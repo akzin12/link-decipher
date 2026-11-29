@@ -1,0 +1,33 @@
+Step 03 - Reduce false alarms on real sites
+Date: 2026-11-29   Commit: 1c85e95
+
+Problem found
+These normal sites were wrongly warned about:
+  finance.com (danger, "looks like binance"), cloud.com (danger, "looks like icloud"),
+  amazon.fr / mail.google.co.jp (suspicious), githubstatus.com / googleblog.com (suspicious),
+  link text "twitter.com" -> x.com (danger), bucher.ch with u-umlaut (suspicious).
+
+What changed (src/rules.js)
+1. Country domains: the brand's exact name + a real country ending is official
+   (amazon.de, amazon.co.jp, amazon.com.br).
+   - Anything between the name and the ending is still flagged:
+     amazon-login.de, amazon.secure.de, amazon.com.evil.fr.
+   - Vanity/abused endings do NOT count as countries: .co .io .me .ly .to .tv .ai .cc .tk .ml ...
+2. Look-alike matching: a one-letter typo must keep the same first letter
+   (finance/binance and cloud/icloud are different words). Small exception list
+   (twister, papal, titter, amazona) found by scanning a 233k-word dictionary.
+   Still caught: paypall.com, binanse.com, goggle.com.
+3. International domains: punycode is decoded. Only flagged when alphabets are
+   mixed (Cyrillic "a" + Latin "pple") or every letter imitates Latin ("аррӏе").
+   bucher.ch, яндекс.рф are no longer flagged.
+   Look-alike check now compares what the domain looks like on screen.
+4. Same-company domains are not a text mismatch: twitter.com/x.com, amazon.com/amazon.co.uk.
+5. Added official domains: githubstatus.com, githubassets.com, googleblog.com,
+   withgoogle.com, google.dev; new brand entries youtube, twitter.
+
+Testing
+- 19 unit tests pass (8 new).
+- Evaluation: 100% detection, false positives 1 -> 0 (bucher.ch fixed).
+
+Known trade-off
+- A brand that does not own a given country domain (e.g. chase.pl) would be treated as official.

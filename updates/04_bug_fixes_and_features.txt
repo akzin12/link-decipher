@@ -1,0 +1,30 @@
+Step 04 - Bug fixes and new features (trusted sites, highlighting)
+Date: 2026-11-29   Commit: da06b88
+
+Bugs fixed
+1. Blocked short link: the tooltip turned red with no explanation. Now it says the
+   short link tried to send you to a private network address. (content.js)
+2. Some shorteners reject HEAD requests: the resolver now retries once with GET and
+   aborts as soon as the headers arrive, so the page body is never downloaded. (background.js)
+3. Single-page apps that replace <body> deleted the tooltip; it now re-attaches itself. (content.js)
+4. First hover could ignore saved settings (they load asynchronously); hover/focus now
+   waits for them. (content.js)
+
+New features
+1. "Highlight risky links" (popup toggle, off by default): solid red outline = likely
+   dangerous, dashed = suspicious, without hovering. Only links near the screen are checked
+   (IntersectionObserver), new links are covered (MutationObserver), and the page's own
+   styling is restored when turned off.
+2. Trusted sites (popup): add/remove list, plus an "I trust ..." button after checking a link.
+   Trust applies to the FINAL destination: trusting google.com does not trust a site that a
+   Google redirect forwards to. Subdomains of a trusted site are trusted.
+   (rules.js: normalizeTrusted, isTrusted, applyTrust, destinationOf)
+
+Testing
+- 23 unit tests pass.
+- 20 simulated-browser checks (jsdom + fake chrome API) of tooltip, highlighting and popup pass.
+- Resolver HEAD -> GET retry tested with a fake server.
+- Not yet tested in real Chrome.
+
+Note
+- Trusting a free-hosting domain (e.g. github.io) trusts every site hosted there.
