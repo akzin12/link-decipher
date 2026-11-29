@@ -102,3 +102,23 @@ test('trust follows the final destination of a redirect', () => {
   assert.ok(!R.applyTrust(R.analyze(url), ['google.com']).trusted);   // trusting the redirector is not enough
   assert.ok(R.applyTrust(R.analyze(url), ['wallet-recover.top']).trusted);
 });
+
+// ---- javascript: links
+test('javascript: placeholders and plain function calls are not warnings', () => {
+  for (const u of ['javascript:void(0)', 'javascript:void(0);', 'javascript:;', 'javascript:', 'javascript:showMenu(3)', 'javascript:history.back()']) {
+    const a = R.analyze(u);
+    assert.strictEqual(a.score, 0, u);
+    assert.strictEqual(a.skipped, 'page-script', u);
+  }
+});
+test('javascript: that opens another site is analyzed like a link', () => {
+  const a = R.analyze("javascript:window.open('https://paypa1.com/login')");
+  assert.strictEqual(a.embeddedTarget.domain, 'paypa1.com');
+  assert.ok(a.reasons.some((r) => r.id === 'js-navigates'));
+  assert.strictEqual(a.level, 'danger');
+  assert.strictEqual(R.analyze("javascript:location.href='https://en.wikipedia.org/'").level, 'caution');
+});
+test('obfuscated javascript: is flagged', () => {
+  assert.ok(has("javascript:eval(atob('d2luZG93Lm9wZW4oKQ=='))", 'js-obfuscated'));
+  assert.ok(has('javascript:%5Cx77indow.open()', 'js-obfuscated'));
+});

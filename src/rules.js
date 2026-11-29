@@ -343,7 +343,27 @@
       return { url: href, host: '', domain: '', score: 0, level: 'none', reasons: [], skipped: 'not-web' };
     }
     if (scheme === 'javascript') {
-      add('js-scheme', 1, 'Clicking runs code on this page instead of opening a website.');
+      // "javascript:void(0)" and plain function calls are how normal sites build menus,
+      // tabs and close buttons, so they aren't warnings by themselves. Only code that
+      // sends you to another site, or hides what it does, is flagged. (Fake ad-close
+      // buttons are caught by the page checks in content.js, which look at what the
+      // button claims to be.)
+      const code = safeDecode(href.slice(href.indexOf(':') + 1)).trim();
+      const target = code.match(/https?:\/\/[^\s'"`)\\]+/i);
+      if (target && depth < 2) {
+        const inner = analyze(target[0], null, depth + 1);
+        if (inner.domain) {
+          embeddedTarget = { url: inner.url, domain: inner.domain, score: inner.score, reasons: inner.reasons };
+          add('js-navigates', 1, `Clicking runs page code that opens ${inner.domain}.`);
+          for (const r of inner.reasons) add('fwd:' + r.id, r.points, 'Final destination: ' + r.text);
+        }
+      }
+      if (/\b(eval|atob|unescape|fromCharCode|document\.write)\b|\\x[0-9a-f]{2}|\\u[0-9a-f]{4}/i.test(code)) {
+        add('js-obfuscated', 3, 'Clicking runs hidden (encoded) code, a common trick to disguise where a link goes.');
+      }
+      if (!reasons.length) {
+        return { url: href, host: '', domain: '', score: 0, level: 'none', reasons: [], skipped: 'page-script' };
+      }
       return finish();
     }
     if (scheme === 'data') {

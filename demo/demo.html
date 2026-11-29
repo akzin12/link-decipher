@@ -85,7 +85,27 @@
 </section>
 
 <section>
-  <h2>7. Stress test</h2>
+  <h2>7. Close buttons on ads</h2>
+  <p class="note">Real close buttons stay quiet. Fake ones that open another site are flagged.</p>
+  <div class="email" style="max-width:340px">
+    <b>Sponsored</b> — Win a free phone!
+    <a href="javascript:void(0)" aria-label="Close" style="position:absolute;top:6px;right:10px;text-decoration:none">✕</a>
+    <br><small>Real close button (<code>javascript:void(0)</code>): no warning</small>
+  </div>
+  <div class="email" style="max-width:340px;margin-top:10px">
+    <b>Sponsored</b> — Your PC may be infected!
+    <a href="https://pc-cleaner-offer.top/install" style="position:absolute;top:6px;right:10px;text-decoration:none">✕</a>
+    <br><small>Fake close button: the ✕ opens an ad site</small>
+  </div>
+  <div class="email" style="max-width:340px;margin-top:10px">
+    <b>Sponsored</b> — Limited time deal
+    <a href="javascript:void(0)" class="ad-close" onclick="return false; window.open('https://deal-redirect.click/go')">Skip ad</a>
+    <br><small>Fake "Skip ad": the link does nothing, but its click code opens another site</small>
+  </div>
+</section>
+
+<section>
+  <h2>8. Stress test</h2>
   <button id="gen">Add 5,000 links</button> <span id="cnt"></span>
   <div id="many" style="columns: 4; font-size: 12px"></div>
   <script>

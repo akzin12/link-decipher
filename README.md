@@ -54,6 +54,9 @@ test/             Unit tests (node --test test/*.test.js)
 | `@` in the URL (userinfo trick) | 6 | `paypal.com@evil.cc` |
 | Look-alike brand domain (homoglyphs, 1 edit away with the same first letter) | 6 | `paypa1.com`, `arnazon-orders.com` |
 | `data:` link | 6 | page embedded in the link |
+| Fake close / skip-ad button that opens another site | 6 | `✕` linking to `pc-cleaner-offer.top` |
+| Close button whose inline `onclick` opens another site | 5 | `Skip ad` + `window.open(...)` |
+| `javascript:` link with encoded/hidden code | 3 | `javascript:eval(atob(...))` |
 | Brand name in the host of an unrelated site | 5 | `secure-paypal.account-update.xyz` |
 | Invisible link over page content (opacity < 0.1) | 5 | clickjacking overlay |
 | Bare IP address | 4 | `http://185.243.115.84/login.php` |
@@ -62,9 +65,12 @@ test/             Unit tests (node --test test/*.test.js)
 | Suspicious TLD, many subdomains, credential words on untrusted host | 2 | `.top`, `.xyz`, `.click` |
 | Executable download | 2 | `Invoice.pdf.exe` |
 | Free hosting, http, shortener, hyphens, odd port, long/encoded URL | 1 | `*.netlify.app`, `bit.ly` |
+| `javascript:` link that opens a site | rules applied to that site | `javascript:window.open('https://…')` |
 | Tracking redirect (`?url=`, `?q=`, `?u=` …) | follows target | `google.com/url?q=…` → rules applied to the final destination |
 
 Official sites also include the brand's exact name followed by a real country ending (`amazon.de`, `google.co.jp`). Anything between the name and the ending (`amazon-login.de`, `amazon.secure.de`) is flagged, and vanity or abused endings (`.co`, `.io`, `.tk`) don't count as countries.
+
+Plain `javascript:void(0)` links and ordinary function calls (`javascript:showMenu()`) are not warnings: normal sites use them for menus, tabs and real close buttons.
 
 Score → level: 0 = no warning signs, 1–2 = caution, 3–5 = suspicious, 6+ = likely dangerous.
 The evaluation counts a link as **flagged** when its score is 3 or more.
@@ -90,5 +96,6 @@ Results are written to `eval/results.csv` and `eval/results.json`. If `malicious
 * An extension can't do its own DNS lookups, so a public hostname that resolves to a private IP (DNS rebinding) is only caught by Chrome's own protections, not by this extension's rules.
 * Brand and TLD lists are hand-maintained. New brands and new TLDs need updates.
 * A brand's exact name followed by a real country ending (`amazon.de`, `amazon.co.jp`) is treated as official. Most brands own their country domains, but not every one, so a scammer who registers an unclaimed one (e.g. `chase.pl`) would not be flagged.
+* A fake close button is only caught when the link itself, or its inline `onclick` attribute, goes to another site. Click handlers added by page scripts, and close buttons built from `<div>` or `<button>` instead of links, can't be inspected without running page code.
 * Pages that rewrite `href` on mousedown (JavaScript redirects) can't be inspected before the click.
 * Attackers who know the rules can avoid them, e.g. with a fresh `.com` domain that has no brand name in it.

@@ -73,7 +73,7 @@
     const lv = LEVELS[a.level] || LEVELS.none;
     tip.style.setProperty('--c', lv.c);
     tip.style.setProperty('--bg', lv.bg);
-    const destDomain = LinkRules.destinationOf(a) || a.url.split(':')[0] + ':';
+    const destDomain = LinkRules.destinationOf(a) || (/^javascript:/i.test(a.url) ? 'Runs code on this page' : a.url.split(':')[0] + ':');
     const reasons = a.reasons.filter((r) => r.points > 0 || r.id === 'embedded-redirect' || r.id === 'shortener' || r.id === 'trusted');
     let html = `<div class="hd"><span class="badge">${esc(lv.label)}</span></div>
       <div class="dest"><div class="lbl">Actually goes to</div><div class="dom">${esc(destDomain)}</div></div>
@@ -104,7 +104,7 @@
   }
 
   // ------------------------------------------------------------ DOM-level checks (overlays, invisible links)
-  function domReasons(link) {
+  function domReasons(link, a) {
     const out = [];
     let opacity = 1;
     for (let el = link; el && el.nodeType === 1; el = el.parentElement) {
@@ -121,7 +121,51 @@
     if (vp > 0 && area / vp > 0.4) {
       out.push({ id: 'huge-link', points: 2, text: 'This link covers most of the page, so clicking almost anywhere opens it.' });
     }
+    const fake = fakeCloseReason(link, a);
+    if (fake) out.push(fake);
     return out;
+  }
+
+  // ------------------------------------------------------------ fake "close" / "skip ad" buttons
+  // A real close button stays on the page (javascript:void(0), "#", or a same-site link).
+  // A fake one looks like "×" / "Close" / "Skip ad" but opens another website.
+  const CLOSE_TEXT = /^(?:[×✕✖✗╳xX]|close|close ad|close this ad|skip|skip ad|skip this ad|dismiss|no,? thanks|cancel|exit)$/i;
+  const CLOSE_LABEL = /\b(close|dismiss|skip ad)\b/i;
+  const CLOSE_CLASS = /(^|[-_\s])close|close([-_\s]|btn|button|$)/i;
+  const NAVIGATING_CODE = /window\.open|location(\.href)?\s*=|location\.(assign|replace)|\.click\(\)/i;
+
+  function looksLikeClose(link) {
+    const text = (link.textContent || '').replace(/\s+/g, ' ').trim().replace(/[.!]$/, '');
+    if (text && CLOSE_TEXT.test(text)) return true;
+    if (!text || text.length <= 2) {
+      const label = (link.getAttribute('aria-label') || '') + ' ' + (link.getAttribute('title') || '');
+      if (CLOSE_LABEL.test(label)) return true;
+      const cls = (typeof link.className === 'string' ? link.className : '') + ' ' + (link.id || '');
+      if (CLOSE_CLASS.test(cls)) return true;
+    }
+    return false;
+  }
+
+  function fakeCloseReason(link, a) {
+    if (!looksLikeClose(link)) return null;
+    const pageDomain = LinkRules.registrableDomain(location.hostname);
+    // 1. The link itself (or its javascript: code) goes to another site
+    const dest = LinkRules.destinationOf(a);
+    const navigates = /^https?:/i.test(link.href) ? link.href.split('#')[0] !== location.href.split('#')[0] : !!a.embeddedTarget;
+    if (navigates && dest && dest !== pageDomain) {
+      return { id: 'fake-close', points: 6, text: `This looks like a close button, but clicking it opens ${dest}.` };
+    }
+    // 2. The href does nothing, but the inline click code opens another page.
+    //    (Handlers added from page scripts can't be seen without running page code.)
+    const onclick = link.getAttribute('onclick') || '';
+    if (NAVIGATING_CODE.test(onclick)) {
+      const m = onclick.match(/https?:\/\/[^\s'"`)\\]+/i);
+      const target = m ? LinkRules.registrableDomain(new URL(m[0]).hostname) : '';
+      if (!target || target !== pageDomain) {
+        return { id: 'fake-close-script', points: 5, text: `This looks like a close button, but its code opens ${target || 'another page'}.` };
+      }
+    }
+    return null;
   }
 
   function linkText(link) {
@@ -140,11 +184,11 @@
       if (cache.size > 2000) cache.delete(cache.keys().next().value);
     }
     // DOM checks depend on layout, so compute fresh each time
-    const extra = domReasons(link);
+    const extra = domReasons(link, a);
     if (extra.length) {
       const reasons = extra.concat(a.reasons);
       const score = reasons.reduce((s, r) => s + r.points, 0);
-      a = { ...a, reasons, score, level: LinkRules.levelFor(score) };
+      a = { ...a, reasons, score, level: LinkRules.levelFor(score), skipped: undefined };
     }
     return a;
   }
