@@ -1,7 +1,7 @@
-const DEFAULTS = { enabled: true, showSafe: false, resolveShortLinks: true, showTiming: false };
+const TOGGLES = { enabled: true, highlightRisky: false, showSafe: false, resolveShortLinks: true, showTiming: false };
 
-chrome.storage.sync.get(DEFAULTS, (s) => {
-  for (const k of Object.keys(DEFAULTS)) {
+chrome.storage.sync.get(TOGGLES, (s) => {
+  for (const k of Object.keys(TOGGLES)) {
     const el = document.getElementById(k);
     el.checked = !!s[k];
     el.addEventListener('change', () => chrome.storage.sync.set({ [k]: el.checked }));
@@ -15,18 +15,77 @@ function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// ------------------------------------------------------------ trusted sites
+
+let trusted = [];
+
+function getTrusted() {
+  return new Promise((done) => chrome.storage.sync.get({ trustedDomains: [] }, (s) => done(s.trustedDomains || [])));
+}
+
+function renderTrusted() {
+  const ul = document.getElementById('trusted');
+  if (!trusted.length) {
+    ul.innerHTML = '<li class="empty">No trusted sites yet.</li>';
+    return;
+  }
+  ul.innerHTML = trusted.map((d) =>
+    `<li><span>${esc(d)}</span><button data-remove="${esc(d)}" title="Remove ${esc(d)}" aria-label="Remove ${esc(d)}">×</button></li>`).join('');
+}
+
+async function addTrusted(entry) {
+  const msg = document.getElementById('trustMsg');
+  const d = LinkRules.normalizeTrusted(entry);
+  if (!d) { msg.textContent = 'That doesn’t look like a website address.'; return false; }
+  msg.textContent = '';
+  trusted = await getTrusted();
+  if (!trusted.includes(d)) {
+    trusted = trusted.concat(d).sort();
+    await chrome.storage.sync.set({ trustedDomains: trusted });
+  }
+  renderTrusted();
+  return true;
+}
+
+async function removeTrusted(d) {
+  trusted = (await getTrusted()).filter((t) => t !== d);
+  await chrome.storage.sync.set({ trustedDomains: trusted });
+  renderTrusted();
+  check(); // the checked link may no longer be trusted
+}
+
+document.getElementById('trustAdd').addEventListener('click', async () => {
+  const input = document.getElementById('trustInput');
+  if (await addTrusted(input.value)) input.value = '';
+  check();
+});
+document.getElementById('trustInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') document.getElementById('trustAdd').click();
+});
+document.getElementById('trusted').addEventListener('click', (e) => {
+  const d = e.target.getAttribute && e.target.getAttribute('data-remove');
+  if (d) removeTrusted(d);
+});
+
+// ------------------------------------------------------------ manual link check
+
 function check() {
   let v = document.getElementById('url').value.trim();
-  if (!v) return;
-  if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) v = 'https://' + v;
-  const a = LinkRules.analyze(v, '');
   const out = document.getElementById('out');
-  const dest = a.embeddedTarget ? a.embeddedTarget.domain : a.domain;
-  const reasons = a.reasons.filter((r) => r.points > 0 || r.id === 'embedded-redirect');
+  if (!v) { out.innerHTML = ''; return; }
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) v = 'https://' + v;
+  const a = LinkRules.applyTrust(LinkRules.analyze(v, ''), trusted);
+  const dest = LinkRules.destinationOf(a);
+  const reasons = a.reasons.filter((r) => r.points > 0 || r.id === 'embedded-redirect' || r.id === 'trusted');
   out.innerHTML = `<b style="color:${COLORS[a.level]}">${LABELS[a.level]} (score ${a.score})</b>
     Goes to <b style="display:inline">${esc(dest || '?')}</b>
-    ${reasons.length ? `<ul>${reasons.map((r) => `<li>${esc(r.text)}</li>`).join('')}</ul>` : ''}`;
+    ${reasons.length ? `<ul>${reasons.map((r) => `<li>${esc(r.text)}</li>`).join('')}</ul>` : ''}
+    ${dest && !a.trusted && a.level !== 'none' ? `<button class="small" id="trustThis">I trust ${esc(dest)}</button>` : ''}`;
+  const btn = document.getElementById('trustThis');
+  if (btn) btn.addEventListener('click', async () => { await addTrusted(dest); check(); });
 }
 
 document.getElementById('check').addEventListener('click', check);
 document.getElementById('url').addEventListener('keydown', (e) => { if (e.key === 'Enter') check(); });
+
+getTrusted().then((t) => { trusted = t; renderTrusted(); });

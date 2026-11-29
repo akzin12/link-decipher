@@ -529,6 +529,40 @@
     }
   }
 
+  // ---------------------------------------------------------------- user trust list
+
+  /** "https://www.Example.com/x" -> "example.com". Returns '' if it isn't a usable domain. */
+  function normalizeTrusted(entry) {
+    let s = String(entry || '').trim().toLowerCase();
+    if (!s) return '';
+    if (!/^[a-z][a-z0-9+.-]*:\/\//.test(s)) s = 'https://' + s;
+    try {
+      const h = new URL(s).hostname.replace(/^www\./, '').replace(/\.$/, '');
+      return h.includes('.') ? h : '';
+    } catch (e) { return ''; }
+  }
+
+  function isTrusted(domain, list) {
+    if (!domain || !list || !list.length) return false;
+    return list.some((t) => {
+      t = normalizeTrusted(t);
+      return t && (domain === t || domain.endsWith('.' + t));
+    });
+  }
+
+  /** Where the link finally goes: unshortened target, then forwarded target, then the link itself. */
+  function destinationOf(a) {
+    return a.resolvedDomain || (a.embeddedTarget ? a.embeddedTarget.domain : a.domain);
+  }
+
+  /** If the user trusts the final destination, replace the warnings with a single note. */
+  function applyTrust(a, list) {
+    const dest = destinationOf(a);
+    if (!isTrusted(dest, list)) return a;
+    return { ...a, score: 0, level: 'none', trusted: true,
+      reasons: [{ id: 'trusted', points: 0, text: `You marked ${dest} as a trusted site.` }] };
+  }
+
   // ---------------------------------------------------------------- private network check
 
   /** True if the URL targets localhost / private / link-local addresses (SSRF guard). */
@@ -551,7 +585,7 @@
     return false;
   }
 
-  const api = { analyze, registrableDomain, isPrivateTarget, levelFor, SHORTENERS, _internal: { levenshtein, normalizeHomoglyphs, domainFromText, punycodeDecode, isDeceptiveLabel, isOfficial, sameOwner } };
+  const api = { analyze, registrableDomain, isPrivateTarget, levelFor, applyTrust, isTrusted, normalizeTrusted, destinationOf, SHORTENERS, _internal: { levenshtein, normalizeHomoglyphs, domainFromText, punycodeDecode, isDeceptiveLabel, isOfficial, sameOwner } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.LinkRules = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

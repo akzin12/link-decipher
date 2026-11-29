@@ -79,3 +79,26 @@ test('international domains: only mixed alphabets are flagged', () => {
   assert.ok(has('https://xn--80ak6aa92e.com/', 'punycode'));    // all-Cyrillic "аррӏе"
   assert.ok(has('https://xn--80ak6aa92e.com/', 'typosquat'));   // ...and it reads as "apple"
 });
+
+// ---- user trust list
+test('trusted entries are normalized', () => {
+  assert.strictEqual(R.normalizeTrusted(' https://www.Example.com/path '), 'example.com');
+  assert.strictEqual(R.normalizeTrusted('intranet'), '');
+  assert.strictEqual(R.normalizeTrusted(''), '');
+});
+test('trusting a site clears its warnings, subdomains included', () => {
+  const a = R.applyTrust(R.analyze('https://login.my-company-portal.xyz/verify'), ['my-company-portal.xyz']);
+  assert.strictEqual(a.level, 'none');
+  assert.ok(a.trusted);
+  assert.deepStrictEqual(a.reasons.map((r) => r.id), ['trusted']);
+});
+test('trust does not leak to look-alike or parent domains', () => {
+  assert.ok(!R.isTrusted('notexample.com', ['example.com']));
+  assert.ok(!R.isTrusted('example.com.evil.top', ['example.com']));
+  assert.ok(!R.isTrusted('example.com', ['sub.example.com']));
+});
+test('trust follows the final destination of a redirect', () => {
+  const url = 'https://www.google.com/url?q=https%3A%2F%2Fwallet-recover.top%2Fverify';
+  assert.ok(!R.applyTrust(R.analyze(url), ['google.com']).trusted);   // trusting the redirector is not enough
+  assert.ok(R.applyTrust(R.analyze(url), ['wallet-recover.top']).trusted);
+});

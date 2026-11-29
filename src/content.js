@@ -12,10 +12,14 @@
   window.__linkDecipher = true;
 
   const HOVER_DELAY_MS = 250;
-  const settings = { showSafe: false, resolveShortLinks: true, showTiming: false, enabled: true };
-  chrome.storage.sync.get(settings, (s) => Object.assign(settings, s));
-  chrome.storage.onChanged.addListener((ch) => {
+  const settings = { showSafe: false, resolveShortLinks: true, showTiming: false, enabled: true, highlightRisky: false, trustedDomains: [] };
+  // Nothing is shown until the saved settings have loaded, so the first hover
+  // on a page can't use the defaults instead of the user's choices.
+  const settingsReady = new Promise((done) => chrome.storage.sync.get(settings, (s) => { Object.assign(settings, s); done(); }));
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area !== 'sync') return;
     for (const k in ch) settings[k] = ch[k].newValue;
+    if ('highlightRisky' in ch || 'trustedDomains' in ch || 'enabled' in ch) refreshHighlights();
   });
 
   const cache = new Map(); // href|text -> analysis
@@ -47,7 +51,12 @@
     </style>
     <div class="tip" role="tooltip" aria-live="polite"></div>`;
   const tip = shadow.querySelector('.tip');
-  (document.body || document.documentElement).appendChild(hostEl);
+
+  // Single-page apps can replace <body> and delete the tooltip host; put it back when needed.
+  function ensureHost() {
+    if (!hostEl.isConnected) (document.body || document.documentElement).appendChild(hostEl);
+  }
+  ensureHost();
 
   const LEVELS = {
     none:       { label: 'No warning signs',  c: '#1e8e3e', bg: '#e6f4ea' },
@@ -64,8 +73,8 @@
     const lv = LEVELS[a.level] || LEVELS.none;
     tip.style.setProperty('--c', lv.c);
     tip.style.setProperty('--bg', lv.bg);
-    const destDomain = a.resolvedDomain || (a.embeddedTarget ? a.embeddedTarget.domain : a.domain) || a.url.split(':')[0] + ':';
-    const reasons = a.reasons.filter((r) => r.points > 0 || r.id === 'embedded-redirect' || r.id === 'shortener');
+    const destDomain = LinkRules.destinationOf(a) || a.url.split(':')[0] + ':';
+    const reasons = a.reasons.filter((r) => r.points > 0 || r.id === 'embedded-redirect' || r.id === 'shortener' || r.id === 'trusted');
     let html = `<div class="hd"><span class="badge">${esc(lv.label)}</span></div>
       <div class="dest"><div class="lbl">Actually goes to</div><div class="dom">${esc(destDomain)}</div></div>
       <div class="full">${esc(a.resolvedUrl || a.url)}</div>`;
@@ -78,6 +87,7 @@
   }
 
   function position(link) {
+    ensureHost();
     const r = link.getBoundingClientRect();
     tip.classList.add('show');
     const tw = tip.offsetWidth, th = tip.offsetHeight;
@@ -150,13 +160,13 @@
   }
 
   function show(link) {
-    if (!settings.enabled) return;
+    if (!settings.enabled || !link.isConnected) return;
     if (!link.href || /^(mailto|tel|sms):/i.test(link.href)) return;
-    const a = analyzeLink(link);
+    const a = LinkRules.applyTrust(analyzeLink(link), settings.trustedDomains);
     if (a.skipped) return;
     currentLink = link;
 
-    const needsResolve = a.isShortener && settings.resolveShortLinks;
+    const needsResolve = a.isShortener && settings.resolveShortLinks && !a.trusted;
     if (a.level === 'none' && !needsResolve && !settings.showSafe) { hide(); return; }
 
     render(a, needsResolve ? '<div class="chain">Checking where this short link leads…</div>' : '');
@@ -169,12 +179,17 @@
           const fin = LinkRules.analyze(res.finalUrl, linkText(link));
           const reasons = a.reasons.concat(fin.reasons.map((r) => ({ ...r, id: 'res:' + r.id, text: 'Final destination: ' + r.text })));
           const score = reasons.reduce((s, r) => s + r.points, 0);
-          const merged = { ...a, reasons, score, level: LinkRules.levelFor(score),
-            resolvedUrl: res.finalUrl, resolvedDomain: LinkRules.registrableDomain(new URL(res.finalUrl).hostname), resolveMs: res.ms };
+          const merged = LinkRules.applyTrust({ ...a, reasons, score, level: LinkRules.levelFor(score),
+            resolvedUrl: res.finalUrl, resolvedDomain: LinkRules.registrableDomain(new URL(res.finalUrl).hostname), resolveMs: res.ms },
+          settings.trustedDomains);
           render(merged, chainHtml(res));
+        } else if (res && res.blocked) {
+          // Say why the warning level went up, not just turn the tooltip red.
+          const reasons = [{ id: 'resolve-blocked', points: 4, text: 'This short link tried to send you to a private network address (such as your router or company network).' }].concat(a.reasons);
+          const score = a.score + 4;
+          render({ ...a, reasons, score, level: LinkRules.levelFor(score) }, chainHtml(res));
         } else {
-          const blocked = res && res.blocked ? { ...a, score: a.score + 4, level: LinkRules.levelFor(a.score + 4) } : a;
-          render(blocked, chainHtml(res));
+          render(a, chainHtml(res));
         }
         position(link);
       });
@@ -190,7 +205,7 @@
     const link = linkFrom(e.target);
     if (!link || link === currentLink) return;
     clearTimeout(hoverTimer);
-    hoverTimer = setTimeout(() => show(link), HOVER_DELAY_MS);
+    hoverTimer = setTimeout(() => settingsReady.then(() => show(link)), HOVER_DELAY_MS);
   }, true);
 
   document.addEventListener('mouseout', (e) => {
@@ -204,7 +219,7 @@
   // Keyboard users: show on focus
   document.addEventListener('focusin', (e) => {
     const link = linkFrom(e.target);
-    if (link) show(link);
+    if (link) settingsReady.then(() => show(link));
   }, true);
   document.addEventListener('focusout', (e) => {
     if (linkFrom(e.target) === currentLink) hide();
@@ -212,4 +227,86 @@
 
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); }, true);
   window.addEventListener('scroll', () => { if (currentLink) hide(); }, { passive: true, capture: true });
+
+  // ------------------------------------------------------------ optional: highlight risky links without hovering
+  // Off by default. Links are only analyzed when they scroll near the screen
+  // (IntersectionObserver), so a page with 5,000 links stays cheap. The outline
+  // is set through element.style, which works even on pages whose CSP blocks
+  // injected <style> tags. The page's own outline is saved and restored.
+  const HL = {
+    danger:     { outline: '2px solid #a50e0e', bg: 'rgba(217, 48, 37, 0.12)' },
+    suspicious: { outline: '2px dashed #d93025', bg: '' },
+  };
+  const LINK_SELECTOR = 'a[href], area[href]';
+  const marked = new Map(); // link -> its original inline outline/background
+  let io = null;
+  let mo = null;
+
+  function markLink(link) {
+    if (!link.isConnected || !link.href || /^(mailto|tel|sms):/i.test(link.href)) return;
+    const a = LinkRules.applyTrust(analyzeLink(link), settings.trustedDomains);
+    const style = HL[a.level];
+    if (!style) return;
+    if (!marked.has(link)) {
+      marked.set(link, {
+        outline: link.style.getPropertyValue('outline'), outlinePri: link.style.getPropertyPriority('outline'),
+        offset: link.style.getPropertyValue('outline-offset'),
+        bg: link.style.getPropertyValue('background-color'), bgPri: link.style.getPropertyPriority('background-color'),
+      });
+    }
+    link.style.setProperty('outline', style.outline, 'important');
+    link.style.setProperty('outline-offset', '1px');
+    if (style.bg) link.style.setProperty('background-color', style.bg, 'important');
+  }
+
+  function unmark(link) {
+    const s = marked.get(link);
+    if (!s) return;
+    link.style.setProperty('outline', s.outline, s.outlinePri);
+    link.style.setProperty('outline-offset', s.offset);
+    link.style.setProperty('background-color', s.bg, s.bgPri);
+    marked.delete(link);
+  }
+
+  function unmarkAll() {
+    for (const link of [...marked.keys()]) unmark(link);
+  }
+
+  function observeLinks(root) {
+    if (root.matches && root.matches(LINK_SELECTOR)) io.observe(root);
+    if (root.querySelectorAll) root.querySelectorAll(LINK_SELECTOR).forEach((l) => io.observe(l));
+  }
+
+  function startHighlight() {
+    if (io) return;
+    io = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        io.unobserve(e.target);
+        markLink(e.target);
+      }
+    }, { rootMargin: '300px' });
+    observeLinks(document);
+    mo = new MutationObserver((muts) => {
+      for (const m of muts) {
+        if (m.type === 'attributes') { unmark(m.target); io.observe(m.target); continue; } // href changed: check again
+        for (const n of m.addedNodes) if (n.nodeType === 1) observeLinks(n);
+      }
+    });
+    mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
+  }
+
+  function stopHighlight() {
+    if (io) io.disconnect();
+    if (mo) mo.disconnect();
+    io = mo = null;
+    unmarkAll();
+  }
+
+  function refreshHighlights() {
+    stopHighlight();
+    if (settings.enabled && settings.highlightRisky) startHighlight();
+  }
+
+  settingsReady.then(refreshHighlights);
 })();

@@ -3,20 +3,28 @@
 <head>
 <meta charset="utf-8">
 <style>
-  body { width: 290px; margin: 0; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1a1a1a; }
+  body { width: 300px; margin: 0; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1a1a1a; }
   header { padding: 12px 14px; background: #1a3c6e; color: #fff; }
   header h1 { font-size: 15px; margin: 0; }
   header p { margin: 2px 0 0; font-size: 11px; opacity: .8; }
   main { padding: 8px 14px 4px; }
   label { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0; cursor: pointer; }
   label small { display: block; color: #666; font-size: 11px; }
-  input { margin-top: 2px; }
-  .test { display: flex; gap: 6px; margin: 8px 0 4px; }
-  .test input { flex: 1; padding: 5px 6px; font: inherit; border: 1px solid #ccc; border-radius: 6px; margin: 0; }
-  .test button { padding: 5px 10px; border: 0; border-radius: 6px; background: #1a3c6e; color: #fff; cursor: pointer; }
+  input[type=checkbox] { margin-top: 2px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #555; margin: 14px 0 4px; }
+  .row { display: flex; gap: 6px; margin: 6px 0 4px; }
+  .row input { flex: 1; min-width: 0; padding: 5px 6px; font: inherit; border: 1px solid #ccc; border-radius: 6px; margin: 0; }
+  button { padding: 5px 10px; border: 0; border-radius: 6px; background: #1a3c6e; color: #fff; cursor: pointer; font: inherit; }
+  button.small { padding: 2px 8px; font-size: 12px; }
   #out { font-size: 12px; margin: 6px 0 10px; }
   #out b { display: block; }
   #out ul { margin: 4px 0; padding-left: 18px; }
+  #out button { margin-top: 4px; }
+  #trusted { list-style: none; margin: 4px 0 8px; padding: 0; max-height: 120px; overflow-y: auto; }
+  #trusted li { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; border-bottom: 1px solid #f0f0f0; word-break: break-all; }
+  #trusted li button { background: none; color: #a50e0e; padding: 0 4px; font-size: 15px; line-height: 1; }
+  #trusted .empty { color: #888; font-size: 12px; border: 0; }
+  .msg { font-size: 11px; color: #a50e0e; min-height: 1em; }
   footer { padding: 6px 14px 10px; font-size: 10px; color: #888; border-top: 1px solid #eee; }
 </style>
 </head>
@@ -24,11 +32,20 @@
   <header><h1>Link Decipher</h1><p>Local rules · no AI · no tracking</p></header>
   <main>
     <label><input type="checkbox" id="enabled"><span>Inspect links on hover<small>Show a warning when you point at a risky link.</small></span></label>
+    <label><input type="checkbox" id="highlightRisky"><span>Highlight risky links<small>Outline suspicious and dangerous links on the page before you hover.</small></span></label>
     <label><input type="checkbox" id="showSafe"><span>Also show safe links<small>Always display where a link really goes.</small></span></label>
-    <label><input type="checkbox" id="resolveShortLinks"><span>Unshorten short links<small>Follows up to 5 redirects with header-only requests. No cookies, no page content.</small></span></label>
+    <label><input type="checkbox" id="resolveShortLinks"><span>Unshorten short links<small>Follows up to 5 redirects and reads only the response headers. No cookies, no page content.</small></span></label>
     <label><input type="checkbox" id="showTiming"><span>Show timing (demo mode)</span></label>
-    <div class="test"><input id="url" placeholder="Paste a link to check…"><button id="check">Check</button></div>
+
+    <h2>Check a link</h2>
+    <div class="row"><input id="url" placeholder="Paste a link to check…"><button id="check">Check</button></div>
     <div id="out"></div>
+
+    <h2>Trusted sites</h2>
+    <small style="color:#666;font-size:11px">Links to these sites (and their subdomains) are never flagged.</small>
+    <div class="row"><input id="trustInput" placeholder="example.com"><button id="trustAdd">Add</button></div>
+    <div class="msg" id="trustMsg"></div>
+    <ul id="trusted"></ul>
   </main>
   <footer>All link analysis happens on your device.</footer>
   <script src="rules.js"></script>

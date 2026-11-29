@@ -2,7 +2,8 @@
  * Link Decipher — background service worker.
  *
  * Safe redirect resolver for shortened links:
- *   - HEAD requests only (no page body is downloaded)
+ *   - HEAD requests; if a shortener rejects HEAD, one GET that is aborted as soon
+ *     as the headers arrive (the page body is never downloaded)
  *   - no cookies / credentials, no referrer
  *   - at most MAX_HOPS redirects, hard timeout
  *   - refuses localhost / private / link-local targets at every hop (SSRF guard)
@@ -70,29 +71,49 @@ async function getSettings() {
   return s;
 }
 
-async function doResolve(url) {
-  const t0 = performance.now();
+/**
+ * One request. For GET, the request is aborted as soon as the response headers
+ * arrive, so the page body is never downloaded.
+ */
+async function fetchOnce(url, method, deadline) {
   const ctrl = new AbortController();
-  current = { url, hops: [], ctrl, blocked: null, truncated: false };
-  const timer = setTimeout(() => { current.timedOut = true; ctrl.abort(); }, TIMEOUT_MS);
-  let finalUrl = url;
-  let status = null;
-  let error = null;
+  current.ctrl = ctrl;
+  const timer = setTimeout(() => { current.timedOut = true; ctrl.abort(); }, Math.max(0, deadline - Date.now()));
   try {
     const res = await fetch(url, {
-      method: 'HEAD',
+      method,
       redirect: 'follow',
       credentials: 'omit',
       cache: 'no-store',
       referrerPolicy: 'no-referrer',
       signal: ctrl.signal,
     });
+    if (method === 'GET') ctrl.abort(); // headers are all we need; drop the body
+    return res;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function doResolve(url) {
+  const t0 = performance.now();
+  const deadline = Date.now() + TIMEOUT_MS;
+  current = { url, hops: [], ctrl: null, blocked: null, truncated: false, timedOut: false };
+  let finalUrl = url;
+  let status = null;
+  let error = null;
+  let method = 'HEAD';
+  try {
+    let res = await fetchOnce(url, 'HEAD', deadline);
+    // Some shorteners reject HEAD (403/405/501) without redirecting. Retry once with GET.
+    if (res.status >= 400 && current.hops.length === 0) {
+      method = 'GET';
+      res = await fetchOnce(url, 'GET', deadline);
+    }
     finalUrl = res.url || url;
     status = res.status;
   } catch (e) {
     if (!(e && e.name === 'AbortError')) error = String(e && e.message || e);
-  } finally {
-    clearTimeout(timer);
   }
   const c = current;
   current = null;
@@ -103,6 +124,7 @@ async function doResolve(url) {
     finalUrl,
     chain: [url, ...c.hops.map((h) => h.to)],
     status,
+    method,
     blocked: c.blocked,
     truncated: c.truncated,
     timedOut: !!c.timedOut,

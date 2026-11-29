@@ -10,7 +10,8 @@ CS 487 Final Project, Startup track. Aye Kyawt Zin (azin2).
 2. Click **Load unpacked** and select the `src/` folder.
 3. To use the demo page, open the extension's **Details** and turn on **Allow access to file URLs**.
    Or serve it instead: `cd demo && python3 -m http.server 8000`, then open http://localhost:8000/demo.html.
-4. Hover over links, or move to them with Tab. Click the toolbar icon for settings and a "paste a link to check" box.
+4. Hover over links, or move to them with Tab. Click the toolbar icon for settings, a "paste a link to check" box, and your list of trusted sites.
+   Turn on **Highlight risky links** to outline suspicious (dashed) and dangerous (solid red) links before you hover.
    For the demo, turn on **Show timing** to display analysis latency in each tooltip.
 
 > The two short links in `demo/demo.html` are placeholders. Before you present, make your own bit.ly or tinyurl link
@@ -35,14 +36,14 @@ test/             Unit tests (node --test test/*.test.js)
 ```
  web page (untouched)            content script (isolated world)             background service worker
  ───────────────────   hover →   ───────────────────────────────    short   ─────────────────────────────
-  <a href=...>                    read href + visible text           links   HEAD only, no cookies/referrer
+  <a href=...>                    read href + visible text           links   HEAD (GET fallback, body never read), no cookies/referrer
                                   rules.js analyze()  (~0.1 ms)    ───────→  ≤ 5 hops, 4 s timeout
                                   DOM checks (invisible/overlay)             private IPs blocked by DNR
                                   tooltip in closed Shadow DOM    ←───────  returns redirect chain
 ```
 
 * **Delegated events**: there is one listener per page, not one per link, so a page with 5,000 links costs nothing until you hover.
-* **No page scripts run, and no page content is downloaded.** The content script runs in Chrome's isolated world and only reads `href` and text. The resolver sends `HEAD` requests, which return headers and no body.
+* **No page scripts run, and no page content is downloaded.** The content script runs in Chrome's isolated world and only reads `href` and text. The resolver sends `HEAD` requests, which return headers and no body. If a shortener rejects `HEAD` (403/405/501), it retries once with `GET` and aborts the request as soon as the headers arrive, so the page body is never read.
 * **SSRF guard**: each hop is checked against private, loopback and link-local ranges. MV3 `webRequest` can only observe, so by the time it sees a bad hop the request may already be in flight. A `declarativeNetRequest` session rule therefore makes Chrome block the extension's own requests to private ranges (verified in testing: the private target received **zero** requests).
 
 ## Rules
@@ -78,6 +79,11 @@ node eval/run_eval.js --threshold 6
 
 Results are written to `eval/results.csv` and `eval/results.json`. If `malicious.txt` is missing, the script falls back to
 `synthetic_malicious.txt`. Those are hand-written test cases, **not** a real dataset, so don't report numbers from them.
+
+## Optional features
+
+* **Highlight risky links** (off by default): outlines suspicious and dangerous links on the page without hovering. Links are analyzed only as they scroll near the screen, so large pages stay fast. The page's own styling is saved and restored when the option is turned off.
+* **Trusted sites**: links whose final destination is a trusted site (or one of its subdomains) are never flagged. Add sites in the popup, or click **I trust …** after checking a link. Trusting a redirector (e.g. `google.com`) does not trust the sites it forwards to.
 
 ## Known limitations (good material for the slides)
 
