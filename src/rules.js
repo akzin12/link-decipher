@@ -322,6 +322,17 @@
     return 'none';
   }
 
+  // Signals too common on ordinary sites to warn about on their own. They still add
+  // their points when another warning sign is present (e.g. ".online" + login words).
+  const WEAK_ALONE = new Set(['tld']);
+
+  /** Level for a list of reasons: like levelFor(score), but quiet when only weak signals fired. */
+  function levelForReasons(reasons) {
+    const scoring = reasons.filter((r) => r.points > 0);
+    if (scoring.length && scoring.every((r) => WEAK_ALONE.has(r.id.replace(/^(fwd|res):/, '')))) return 'none';
+    return levelFor(scoring.reduce((s, r) => s + r.points, 0));
+  }
+
   function analyze(href, linkText, depth) {
     depth = depth || 0;
     const t0 = (typeof performance !== 'undefined' ? performance : Date).now();
@@ -540,7 +551,7 @@
         host: host2,
         domain: registrableDomain(host2),
         score,
-        level: levelFor(score),
+        level: levelForReasons(reasons),
         reasons: reasons.slice().sort((a, b) => b.points - a.points),
         embeddedTarget,
         isShortener,
@@ -605,7 +616,7 @@
     return false;
   }
 
-  const api = { analyze, registrableDomain, isPrivateTarget, levelFor, applyTrust, isTrusted, normalizeTrusted, destinationOf, SHORTENERS, _internal: { levenshtein, normalizeHomoglyphs, domainFromText, punycodeDecode, isDeceptiveLabel, isOfficial, sameOwner } };
+  const api = { analyze, registrableDomain, isPrivateTarget, levelFor, levelForReasons, applyTrust, isTrusted, normalizeTrusted, destinationOf, SHORTENERS, _internal: { levenshtein, normalizeHomoglyphs, domainFromText, punycodeDecode, isDeceptiveLabel, isOfficial, sameOwner } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.LinkRules = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

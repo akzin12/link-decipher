@@ -75,7 +75,8 @@
     tip.style.setProperty('--bg', lv.bg);
     const destDomain = LinkRules.destinationOf(a) || (/^javascript:/i.test(a.url) ? 'Runs code on this page' : a.url.split(':')[0] + ':');
     const reasons = a.reasons.filter((r) => r.points > 0 || r.id === 'embedded-redirect' || r.id === 'shortener' || r.id === 'trusted');
-    let html = `<div class="hd"><span class="badge">${esc(lv.label)}</span></div>
+    const label = a.level === 'none' && a.score > 0 ? 'No strong warning signs' : lv.label;
+    let html = `<div class="hd"><span class="badge">${esc(label)}</span></div>
       <div class="dest"><div class="lbl">Actually goes to</div><div class="dom">${esc(destDomain)}</div></div>
       <div class="full">${esc(a.resolvedUrl || a.url)}</div>`;
     if (reasons.length) html += `<ul>${reasons.slice(0, 5).map((r) => `<li>${esc(r.text)}</li>`).join('')}</ul>`;
@@ -188,7 +189,7 @@
     if (extra.length) {
       const reasons = extra.concat(a.reasons);
       const score = reasons.reduce((s, r) => s + r.points, 0);
-      a = { ...a, reasons, score, level: LinkRules.levelFor(score), skipped: undefined };
+      a = { ...a, reasons, score, level: LinkRules.levelForReasons(reasons), skipped: undefined };
     }
     return a;
   }
@@ -223,7 +224,7 @@
           const fin = LinkRules.analyze(res.finalUrl, linkText(link));
           const reasons = a.reasons.concat(fin.reasons.map((r) => ({ ...r, id: 'res:' + r.id, text: 'Final destination: ' + r.text })));
           const score = reasons.reduce((s, r) => s + r.points, 0);
-          const merged = LinkRules.applyTrust({ ...a, reasons, score, level: LinkRules.levelFor(score),
+          const merged = LinkRules.applyTrust({ ...a, reasons, score, level: LinkRules.levelForReasons(reasons),
             resolvedUrl: res.finalUrl, resolvedDomain: LinkRules.registrableDomain(new URL(res.finalUrl).hostname), resolveMs: res.ms },
           settings.trustedDomains);
           render(merged, chainHtml(res));
@@ -231,7 +232,7 @@
           // Say why the warning level went up, not just turn the tooltip red.
           const reasons = [{ id: 'resolve-blocked', points: 4, text: 'This short link tried to send you to a private network address (such as your router or company network).' }].concat(a.reasons);
           const score = a.score + 4;
-          render({ ...a, reasons, score, level: LinkRules.levelFor(score) }, chainHtml(res));
+          render({ ...a, reasons, score, level: LinkRules.levelForReasons(reasons) }, chainHtml(res));
         } else {
           render(a, chainHtml(res));
         }
