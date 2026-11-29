@@ -15,8 +15,20 @@
   const settings = { showSafe: false, resolveShortLinks: true, showTiming: false, enabled: true, highlightRisky: false, trustedDomains: [] };
   // Nothing is shown until the saved settings have loaded, so the first hover
   // on a page can't use the defaults instead of the user's choices.
-  const settingsReady = new Promise((done) => chrome.storage.sync.get(settings, (s) => { Object.assign(settings, s); done(); }));
+  const settingsLoaded = new Promise((done) => chrome.storage.sync.get(settings, (s) => { Object.assign(settings, s); done(); }));
+  // Downloaded rule updates (popup → "Rule updates") are data lists stored locally.
+  function useRuleUpdate(u) {
+    if (u && u.data) LinkRules.applyRuleUpdate(u.data); else LinkRules.resetRuleUpdate();
+  }
+  const rulesLoaded = new Promise((done) => chrome.storage.local.get('ruleUpdate', (s) => { useRuleUpdate(s && s.ruleUpdate); done(); }));
+  const settingsReady = Promise.all([settingsLoaded, rulesLoaded]);
   chrome.storage.onChanged.addListener((ch, area) => {
+    if (area === 'local' && 'ruleUpdate' in ch) {
+      useRuleUpdate(ch.ruleUpdate.newValue);
+      cache.clear();
+      refreshHighlights();
+      return;
+    }
     if (area !== 'sync') return;
     for (const k in ch) settings[k] = ch[k].newValue;
     if ('highlightRisky' in ch || 'trustedDomains' in ch || 'enabled' in ch) refreshHighlights();
@@ -32,7 +44,7 @@
   const shadow = hostEl.attachShadow({ mode: 'closed' });
   shadow.innerHTML = `
     <style>
-      .tip { position: fixed; max-width: 380px; min-width: 240px; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+      .tip { position: fixed; box-sizing: border-box; max-width: min(380px, calc(100vw - 16px)); min-width: min(240px, calc(100vw - 16px)); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
              color: #1a1a1a; background: #fff; border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.22);
              border-left: 6px solid var(--c); overflow: hidden; display: none; }
       .tip.show { display: block; }
@@ -53,13 +65,16 @@
   const tip = shadow.querySelector('.tip');
 
   // Single-page apps can replace <body> and delete the tooltip host; put it back when needed.
+  // Attached to <html>, not <body>: a transform/filter on <body> would make
+  // "position: fixed" relative to the body and push the tooltip off-screen.
   function ensureHost() {
-    if (!hostEl.isConnected) (document.body || document.documentElement).appendChild(hostEl);
+    if (!hostEl.isConnected) document.documentElement.appendChild(hostEl);
   }
   ensureHost();
 
   const LEVELS = {
     none:       { label: 'No warning signs',  c: '#1e8e3e', bg: '#e6f4ea' },
+    realClose:  { label: 'Real close button', c: '#1e8e3e', bg: '#e6f4ea' },
     caution:    { label: 'Caution',           c: '#b06000', bg: '#fef7e0' },
     suspicious: { label: 'Suspicious link',   c: '#d93025', bg: '#fce8e6' },
     danger:     { label: 'Likely dangerous',  c: '#a50e0e', bg: '#f9d6d3' },
@@ -70,11 +85,12 @@
   }
 
   function render(a, extra) {
-    const lv = LEVELS[a.level] || LEVELS.none;
+    const lv = a.realClose ? LEVELS.realClose : (LEVELS[a.level] || LEVELS.none);
     tip.style.setProperty('--c', lv.c);
     tip.style.setProperty('--bg', lv.bg);
-    const destDomain = LinkRules.destinationOf(a) || (/^javascript:/i.test(a.url) ? 'Runs code on this page' : a.url.split(':')[0] + ':');
-    const reasons = a.reasons.filter((r) => r.points > 0 || r.id === 'embedded-redirect' || r.id === 'shortener' || r.id === 'trusted');
+    const destDomain = a.realClose ? 'Stays on this page'
+      : LinkRules.destinationOf(a) || (/^javascript:/i.test(a.url) ? 'Runs code on this page' : a.url.split(':')[0] + ':');
+    const reasons = a.reasons.filter((r) => r.points > 0 || ['embedded-redirect', 'shortener', 'trusted', 'real-close'].includes(r.id));
     let html = `<div class="hd"><span class="badge">${esc(lv.label)}</span></div>
       <div class="dest"><div class="lbl">Actually goes to</div><div class="dom">${esc(destDomain)}</div></div>
       <div class="full">${esc(a.resolvedUrl || a.url)}</div>`;
@@ -86,17 +102,54 @@
     tip.innerHTML = html;
   }
 
+  let lastPointer = null; // where the mouse is, to pick the right line of a link that wraps
+
+  /** The part of the link to place the tooltip next to (the line under the mouse for wrapped links). */
+  function anchorRect(link) {
+    const rects = [...link.getClientRects()].filter((r) => r.width || r.height);
+    if (lastPointer && rects.length > 1) {
+      const hit = rects.find((r) => lastPointer.x >= r.left && lastPointer.x <= r.right && lastPointer.y >= r.top && lastPointer.y <= r.bottom);
+      if (hit) return hit;
+    }
+    return rects[0] || link.getBoundingClientRect();
+  }
+
+  /**
+   * Place the tooltip below the link, or above it when there isn't room below.
+   * If it fits on neither side, use the side with more room and cap its height,
+   * so the tooltip is never cut off by the edge of the screen.
+   */
   function position(link) {
     ensureHost();
-    const r = link.getBoundingClientRect();
     tip.classList.add('show');
-    const tw = tip.offsetWidth, th = tip.offsetHeight;
-    let top = r.bottom + 8;
-    if (top + th > window.innerHeight - 8) top = Math.max(8, r.top - th - 8);
-    let left = Math.min(Math.max(8, r.left), window.innerWidth - tw - 8);
+    tip.style.maxHeight = '';
+    const M = 8, GAP = 8;
+    // clientWidth/Height exclude scrollbars, unlike innerWidth/Height
+    const vw = document.documentElement.clientWidth || window.innerWidth;
+    const vh = document.documentElement.clientHeight || window.innerHeight;
+    const r = anchorRect(link);
+    const spaceBelow = vh - r.bottom - GAP - M;
+    const spaceAbove = r.top - GAP - M;
+    let th = tip.offsetHeight;
+    let top;
+    if (th <= spaceBelow) {
+      top = r.bottom + GAP;
+    } else if (th <= spaceAbove) {
+      top = r.top - GAP - th;
+    } else {
+      const below = spaceBelow >= spaceAbove;
+      tip.style.maxHeight = Math.max(below ? spaceBelow : spaceAbove, 60) + 'px';
+      th = tip.offsetHeight;
+      top = below ? r.bottom + GAP : r.top - GAP - th;
+    }
+    // Final clamp: also covers links that are partly off-screen.
+    top = Math.min(Math.max(M, top), Math.max(M, vh - M - th));
+    const tw = tip.offsetWidth;
+    const left = Math.min(Math.max(M, r.left), Math.max(M, vw - tw - M));
     tip.style.top = top + 'px';
     tip.style.left = left + 'px';
   }
+  window.addEventListener('resize', () => { if (currentLink) position(currentLink); }, { passive: true });
 
   function hide() {
     tip.classList.remove('show');
@@ -146,6 +199,20 @@
     return false;
   }
 
+  /**
+   * A close button we can see stays on the page: its link only runs page code
+   * (javascript:void(0)) or jumps within the page ("#"), and its inline onclick
+   * doesn't open another page. Click handlers added by page scripts can't be
+   * seen, so this means "doesn't link anywhere", not a guarantee.
+   */
+  function isRealClose(link, a) {
+    if (!looksLikeClose(link) || fakeCloseReason(link, a)) return false;
+    const staysOnPage = /^javascript:/i.test(link.href)
+      ? !a.embeddedTarget
+      : /^https?:/i.test(link.href) && link.href.split('#')[0] === location.href.split('#')[0];
+    return staysOnPage && !NAVIGATING_CODE.test(link.getAttribute('onclick') || '');
+  }
+
   function fakeCloseReason(link, a) {
     if (!looksLikeClose(link)) return null;
     const pageDomain = LinkRules.registrableDomain(location.hostname);
@@ -189,6 +256,9 @@
       const reasons = extra.concat(a.reasons);
       const score = reasons.reduce((s, r) => s + r.points, 0);
       a = { ...a, reasons, score, level: LinkRules.levelFor(score), skipped: undefined };
+    } else if (isRealClose(link, a)) {
+      a = { ...a, realClose: true, skipped: undefined,
+        reasons: [{ id: 'real-close', points: 0, text: 'This close button stays on this page: it doesn’t link to another site. (Scripts on the page could still change what it does.)' }] };
     }
     return a;
   }
@@ -211,7 +281,8 @@
     currentLink = link;
 
     const needsResolve = a.isShortener && settings.resolveShortLinks && !a.trusted;
-    if (a.level === 'none' && !needsResolve && !settings.showSafe) { hide(); return; }
+    const showGreen = a.realClose && (settings.showSafe || settings.highlightRisky);
+    if (a.level === 'none' && !needsResolve && !settings.showSafe && !showGreen) { hide(); return; }
 
     render(a, needsResolve ? '<div class="chain">Checking where this short link leads…</div>' : '');
     position(link);
@@ -246,6 +317,7 @@
   }
 
   document.addEventListener('mouseover', (e) => {
+    lastPointer = { x: e.clientX, y: e.clientY };
     const link = linkFrom(e.target);
     if (!link || link === currentLink) return;
     clearTimeout(hoverTimer);
@@ -280,6 +352,7 @@
   const HL = {
     danger:     { outline: '2px solid #a50e0e', bg: 'rgba(217, 48, 37, 0.12)' },
     suspicious: { outline: '2px dashed #d93025', bg: '' },
+    realClose:  { outline: '2px solid #1e8e3e', bg: 'rgba(30, 142, 62, 0.12)' },
   };
   const LINK_SELECTOR = 'a[href], area[href]';
   const marked = new Map(); // link -> its original inline outline/background
@@ -289,7 +362,7 @@
   function markLink(link) {
     if (!link.isConnected || !link.href || /^(mailto|tel|sms):/i.test(link.href)) return;
     const a = LinkRules.applyTrust(analyzeLink(link), settings.trustedDomains);
-    const style = HL[a.level];
+    const style = a.realClose ? HL.realClose : HL[a.level];
     if (!style) return;
     if (!marked.has(link)) {
       marked.set(link, {

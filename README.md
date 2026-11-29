@@ -26,6 +26,7 @@ src/
   content.js      Hover/focus detection, DOM overlay checks, tooltip (Shadow DOM)
   background.js   Safe short-link resolver (service worker)
   popup.html/js   Settings and manual link checker
+rules/            Downloadable rule updates: additions.json, build_rules_update.js, rules-update.json
 demo/demo.html    Demo page covering every rule, plus a 5,000-link stress test
 eval/             Evaluation: benign.txt, get_malicious.sh, run_eval.js
 test/             Unit tests (node --test test/*.test.js)
@@ -92,8 +93,24 @@ Results are written to `eval/results.csv` and `eval/results.json`. If `malicious
 
 ## Optional features
 
-* **Highlight risky links** (off by default): outlines suspicious and dangerous links on the page without hovering. Links are analyzed only as they scroll near the screen, so large pages stay fast. The page's own styling is saved and restored when the option is turned off.
+* **Highlight risky links** (off by default): outlines suspicious (dashed red) and dangerous (solid red) links on the page without hovering, and real close buttons in green. A close button counts as real when it stays on the page (`javascript:void(0)` or `#`, with no inline `onclick` that opens another page). Handlers added by page scripts can't be seen, so green means "doesn't link anywhere", not a guarantee. Links are analyzed only as they scroll near the screen, so large pages stay fast. The page's own styling is saved and restored when the option is turned off.
 * **Trusted sites**: links whose final destination is a trusted site (or one of its subdomains) are never flagged. Add sites in the popup, or click **I trust …** after checking a link. Trusting a redirector (e.g. `google.com`) does not trust the sites it forwards to.
+
+* **Rule updates** (popup → *Rule updates*): **Fetch latest rules** downloads a rules file now, and **Update rules automatically** checks it once a day (off by default). The file is data only (extra brands, shorteners, endings, words, and hosts from the OpenPhish feed), never code. It can only add to the built-in lists. Every download is validated, and a bad file is rejected and changes nothing. **Use built-in only** removes downloaded rules.
+
+### Publishing rule updates
+
+```bash
+node rules/build_rules_update.js      # rules/additions.json + current OpenPhish hosts -> rules/rules-update.json
+```
+
+Push `rules/rules-update.json` to GitHub, then paste its raw URL into the popup's *Rules source* box, e.g.
+`https://raw.githubusercontent.com/<user>/<repo>/main/rules/rules-update.json`. The source must be `https://`.
+Before adding a brand to `additions.json`, check for false alarms: names that are also common words
+(stripe, discord, booking) flag sites like `discard.com` or `strike.com`.
+
+Don't evaluate with an update applied: its reported-phishing list comes from the same feed as `eval/malicious.txt`.
+`run_eval.js` uses only the built-in rules.
 
 ## Known limitations (good material for the slides)
 

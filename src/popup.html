@@ -25,6 +25,11 @@
   #trusted li button { background: none; color: #a50e0e; padding: 0 4px; font-size: 15px; line-height: 1; }
   #trusted .empty { color: #888; font-size: 12px; border: 0; }
   .msg { font-size: 11px; color: #a50e0e; min-height: 1em; }
+  .status { font-size: 12px; color: #444; margin: 4px 0; }
+  .status.err { color: #a50e0e; }
+  .status.ok { color: #1e8e3e; }
+  button.link { background: none; color: #1a3c6e; text-decoration: underline; padding: 5px 4px; }
+  details summary { cursor: pointer; font-size: 12px; color: #555; margin: 4px 0; }
   footer { padding: 6px 14px 10px; font-size: 10px; color: #888; border-top: 1px solid #eee; }
 </style>
 </head>
@@ -32,7 +37,7 @@
   <header><h1>Link Decipher</h1><p>Local rules · no AI · no tracking</p></header>
   <main>
     <label><input type="checkbox" id="enabled"><span>Inspect links on hover<small>Show a warning when you point at a risky link.</small></span></label>
-    <label><input type="checkbox" id="highlightRisky"><span>Highlight risky links<small>Outline suspicious and dangerous links on the page before you hover.</small></span></label>
+    <label><input type="checkbox" id="highlightRisky"><span>Highlight risky links<small>Outline suspicious and dangerous links (red) and real close buttons (green) before you hover.</small></span></label>
     <label><input type="checkbox" id="showSafe"><span>Also show safe links<small>Always display where a link really goes.</small></span></label>
     <label><input type="checkbox" id="resolveShortLinks"><span>Unshorten short links<small>Follows up to 5 redirects and reads only the response headers. No cookies, no page content.</small></span></label>
     <label><input type="checkbox" id="showTiming"><span>Show timing (demo mode)</span></label>
@@ -46,6 +51,16 @@
     <div class="row"><input id="trustInput" placeholder="example.com"><button id="trustAdd">Add</button></div>
     <div class="msg" id="trustMsg"></div>
     <ul id="trusted"></ul>
+
+    <h2>Rule updates</h2>
+    <div class="status" id="ruleStatus">Using built-in rules.</div>
+    <div class="row"><button id="rulesCheck">Fetch latest rules</button><button id="rulesReset" class="link">Use built-in only</button></div>
+    <label><input type="checkbox" id="autoUpdateRules"><span>Update rules automatically<small>Checks the rules source once a day. Only the rules file is downloaded; nothing about you or your browsing is sent.</small></span></label>
+    <details id="rulesSource">
+      <summary>Rules source</summary>
+      <div class="row"><input id="rulesUrl" placeholder="https://…/rules-update.json"><button id="rulesUrlSave" class="small">Save</button></div>
+      <div class="msg" id="rulesUrlMsg"></div>
+    </details>
   </main>
   <footer>All link analysis happens on your device.</footer>
   <script src="rules.js"></script>

@@ -150,10 +150,100 @@ async function resolve(url) {
   return result;
 }
 
+// ------------------------------------------------------------ rule updates
+// Downloads a rules file (data only: brand/shortener/ending lists and reported
+// phishing hosts) from the source URL set in the popup. Manual ("Check now") or
+// automatic once a day. Off by default; nothing is sent except a plain GET for the file.
+// The file is validated by rules.js; a bad file is rejected and changes nothing.
+const RULES_ALARM = 'rules-update';
+const RULES_TIMEOUT_MS = 10000;
+const RULES_MAX_BYTES = 2 * 1024 * 1024;
+const RULE_DEFAULTS = { autoUpdateRules: false, rulesUrl: '' };
+
+async function fetchRulesFile(url) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), RULES_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: ctrl.signal });
+    if (!res.ok) throw new Error(`the server answered HTTP ${res.status}`);
+    const text = await res.text();
+    if (text.length > RULES_MAX_BYTES) throw new Error('the file is too large');
+    try { return JSON.parse(text); } catch (e) { throw new Error('the file is not valid JSON'); }
+  } catch (e) {
+    throw new Error(e.name === 'AbortError' ? 'the download timed out' : e.message);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function updateRules() {
+  const { rulesUrl } = await chrome.storage.sync.get(RULE_DEFAULTS);
+  const url = String(rulesUrl || '').trim();
+  const now = Date.now();
+  const fail = async (error) => {
+    await chrome.storage.local.set({ ruleUpdateStatus: { ok: false, error, checkedAt: now } });
+    return { ok: false, error };
+  };
+  if (!url) return fail('No rules source is set.');
+  if (!/^https:\/\//i.test(url)) return fail('The rules source must be an https:// address.');
+  if (LinkRules.isPrivateTarget(url)) return fail('The rules source points to a private network address.');
+
+  let data;
+  try {
+    await ruleReady;
+    // Same queue as short-link resolving, so the redirect observer never mixes them up.
+    const p = queue.then(() => fetchRulesFile(url));
+    queue = p.catch(() => {});
+    data = await p;
+  } catch (e) {
+    return fail(`Could not download rules: ${e.message}.`);
+  }
+  const v = LinkRules.validateRuleUpdate(data);
+  if (!v.ok) return fail(`The rules file was rejected: ${v.error}.`);
+
+  const { ruleUpdate: prev } = await chrome.storage.local.get('ruleUpdate');
+  const upToDate = !!prev && prev.version === v.clean.version && prev.source === url;
+  if (!upToDate) {
+    await chrome.storage.local.set({ ruleUpdate: { data: v.clean, version: v.clean.version, published: v.clean.published, counts: v.counts, source: url, fetchedAt: now } });
+  }
+  await chrome.storage.local.set({ ruleUpdateStatus: { ok: true, upToDate, version: v.clean.version, checkedAt: now } });
+  return { ok: true, upToDate, version: v.clean.version, counts: v.counts };
+}
+
+async function syncRulesAlarm() {
+  const { autoUpdateRules } = await chrome.storage.sync.get(RULE_DEFAULTS);
+  if (!autoUpdateRules) return chrome.alarms.clear(RULES_ALARM);
+  const existing = await chrome.alarms.get(RULES_ALARM);
+  if (!existing) chrome.alarms.create(RULES_ALARM, { delayInMinutes: 1, periodInMinutes: 24 * 60 });
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === RULES_ALARM) updateRules();
+});
+chrome.storage.onChanged.addListener((ch, area) => {
+  if (area !== 'sync') return;
+  if ('autoUpdateRules' in ch) {
+    syncRulesAlarm();
+    if (ch.autoUpdateRules.newValue) updateRules(); // fetch right away when turned on
+  } else if ('rulesUrl' in ch) {
+    chrome.storage.sync.get(RULE_DEFAULTS).then((s) => { if (s.autoUpdateRules && s.rulesUrl) updateRules(); });
+  }
+});
+chrome.runtime.onInstalled.addListener(syncRulesAlarm);
+chrome.runtime.onStartup.addListener(syncRulesAlarm);
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg && msg.type === 'resolve' && typeof msg.url === 'string') {
     resolve(msg.url).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e) }));
     return true; // async response
+  }
+  if (msg && msg.type === 'updateRules') {
+    updateRules().then(sendResponse, (e) => sendResponse({ ok: false, error: String(e) }));
+    return true;
+  }
+  if (msg && msg.type === 'resetRules') {
+    chrome.storage.local.remove(['ruleUpdate', 'ruleUpdateStatus']).then(() => sendResponse({ ok: true }));
+    return true;
   }
   return false;
 });

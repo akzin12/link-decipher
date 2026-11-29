@@ -5,6 +5,7 @@
   "description": "Explains in plain language where a link really goes and why it may be dangerous \u2014 before you click. Local rules, no AI, no tracking.",
   "permissions": [
     "storage",
+    "alarms",
     "webRequest",
     "declarativeNetRequestWithHostAccess"
   ],

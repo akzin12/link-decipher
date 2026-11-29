@@ -122,3 +122,50 @@ test('obfuscated javascript: is flagged', () => {
   assert.ok(has("javascript:eval(atob('d2luZG93Lm9wZW4oKQ=='))", 'js-obfuscated'));
   assert.ok(has('javascript:%5Cx77indow.open()', 'js-obfuscated'));
 });
+
+// ---- downloadable rule updates
+const UPDATE = { format: 1, version: '2026-11-29.1', add: {
+  brands: { spotify: ['spotify.com'] }, shorteners: ['sho.rt'], suspiciousTlds: ['zzz'],
+  freeHosting: ['myhost.app'], credentialWords: ['passcode'],
+  knownPhishing: ['fresh-phish-page.com', 'evil.vercel.app', 'github.io', 'sites.google.com', 'accounts.paypal.com'],
+} };
+test('rule update: rejects malformed files without changing anything', () => {
+  for (const bad of [null, [], { format: 2, version: '1' }, { format: 1 }, { format: 1, version: 'x y' },
+    { format: 1, version: '1', add: { brands: { 'b!': ['x.com'] } } }, { format: 1, version: '1', add: { shorteners: ['not a domain'] } },
+    { format: 1, version: '1', add: { knownPhishing: 'evil.com' } }]) {
+    assert.strictEqual(R.validateRuleUpdate(bad).ok, false, JSON.stringify(bad));
+    assert.strictEqual(R.applyRuleUpdate(bad).ok, false);
+  }
+  assert.strictEqual(lvl('https://spotify-login.com/'), 'none'); // nothing was applied
+});
+test('rule update: adds brands, lists and reported phishing hosts', () => {
+  const v = R.applyRuleUpdate(UPDATE);
+  assert.ok(v.ok);
+  assert.ok(has('https://spotify-login.com/', 'brand-in-host'));
+  assert.strictEqual(lvl('https://open.spotify.com/'), 'none');
+  assert.ok(R.analyze('https://sho.rt/abc').isShortener);
+  assert.ok(has('https://shop.example.zzz/', 'tld'));
+  assert.ok(has('https://x.myhost.app/', 'free-hosting'));
+  assert.ok(has('https://fresh-phish-page.com/', 'known-phishing'));
+  assert.ok(has('https://evil.vercel.app/login', 'known-phishing'));
+  assert.ok(!has('https://other.vercel.app/', 'known-phishing'));
+  R.resetRuleUpdate();
+});
+test('rule update: never lists shared platforms or brand sites as phishing', () => {
+  const v = R.validateRuleUpdate(UPDATE);
+  assert.deepStrictEqual(v.clean.add.knownPhishing, ['fresh-phish-page.com', 'evil.vercel.app']);
+});
+test('rule update: reset goes back to built-in rules, re-apply does not stack', () => {
+  R.applyRuleUpdate(UPDATE);
+  R.applyRuleUpdate({ format: 1, version: '2', add: { shorteners: ['other.ly'] } });
+  assert.ok(!R.analyze('https://sho.rt/a').isShortener); // previous update replaced, not stacked
+  assert.ok(R.analyze('https://other.ly/a').isShortener);
+  R.resetRuleUpdate();
+  assert.ok(!R.analyze('https://other.ly/a').isShortener);
+  assert.ok(R.analyze('https://bit.ly/a').isShortener);       // built-ins intact
+  assert.ok(!has('https://fresh-phish-page.com/', 'known-phishing'));
+});
+test('published rules file is valid', () => {
+  const f = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '../rules/rules-update.json'), 'utf8'));
+  assert.ok(R.validateRuleUpdate(f).ok);
+});

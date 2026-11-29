@@ -1,0 +1,28 @@
+{
+  "_comment": "Hand-maintained additions published with every rules update. Same fields as the 'add' block of rules-update.json, except knownPhishing (filled from the OpenPhish feed by build_rules_update.js). Brand names that are also common words (stripe, discord, booking, telegram) cause false alarms like discard.com or strike.com; check with the dictionary scan before adding one.",
+  "brands": {
+    "spotify": [
+      "spotify.com"
+    ],
+    "roblox": [
+      "roblox.com"
+    ],
+    "airbnb": [
+      "airbnb.com"
+    ]
+  },
+  "shorteners": [
+    "shorturl.gg",
+    "tny.im"
+  ],
+  "suspiciousTlds": [],
+  "freeHosting": [
+    "framer.website",
+    "webflow.io",
+    "godaddysites.com"
+  ],
+  "notLookalikes": [],
+  "credentialWords": [
+    "passcode"
+  ]
+}

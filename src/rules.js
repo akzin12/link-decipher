@@ -391,6 +391,11 @@
     const pathAndQuery = (url.pathname + url.search).toLowerCase();
     const hasCredentialWords = CREDENTIAL_WORDS.some((w) => (host + pathAndQuery).includes(w));
 
+    // 0. On the downloaded list of reported phishing sites (only after a rule update)
+    if (KNOWN_PHISHING.size && (KNOWN_PHISHING.has(host) || KNOWN_PHISHING.has(domain))) {
+      add('known-phishing', 6, `${host} is on the latest list of reported phishing sites.`);
+    }
+
     // 1. Credentials in URL: "https://paypal.com@evil.io" actually goes to evil.io
     if (url.username || url.password) {
       add('userinfo', 6, `Everything before the "@" is ignored — this really goes to ${host}.`);
@@ -549,6 +554,132 @@
     }
   }
 
+  // ---------------------------------------------------------------- downloadable rule updates
+  //
+  // A rule update is DATA ONLY (lists of brands, shorteners, endings, words, reported
+  // phishing hosts), never code, so it can't change how the engine works. It can only
+  // add to the built-in lists; it can't remove built-in entries. Format:
+  //
+  //   { "format": 1, "version": "2026-11-29.1", "published": "2026-11-29",
+  //     "add": { "brands": { "stripe": ["stripe.com"] }, "shorteners": ["sho.rt"],
+  //              "suspiciousTlds": ["foo"], "freeHosting": ["host.app"], "notLookalikes": ["word"],
+  //              "credentialWords": ["passcode"], "knownPhishing": ["evil-login.example.top"] } }
+
+  const KNOWN_PHISHING = new Set();
+
+  const UPDATE_LIMITS = { brands: 500, brandDomains: 20, list: 2000, knownPhishing: 50000 };
+  const RX = {
+    domain: /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/,
+    tld: /^(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/,
+    word: /^[a-z0-9-]{3,30}$/,
+    brand: /^[a-z0-9]{4,30}$/,
+    version: /^[\w.-]{1,40}$/,
+  };
+
+  // Snapshot of the built-in lists, so every update starts from the same base.
+  const BUILTIN = {
+    shorteners: [...SHORTENERS], suspiciousTlds: [...SUSPICIOUS_TLDS], freeHosting: [...FREE_HOSTING],
+    multiPart: [...MULTI_PART_SUFFIXES], notLookalikes: [...NOT_LOOKALIKES], credentialWords: CREDENTIAL_WORDS.slice(),
+    brands: JSON.parse(JSON.stringify(BRANDS)),
+  };
+
+  function cleanList(v, rx, max) {
+    if (v === undefined) return [];
+    if (!Array.isArray(v)) throw new Error('expected a list');
+    if (v.length > max) throw new Error(`more than ${max} entries`);
+    const out = [];
+    for (const x of v) {
+      const s = String(x).trim().toLowerCase();
+      if (!rx.test(s)) throw new Error(`invalid entry "${String(x).slice(0, 60)}"`);
+      out.push(s);
+    }
+    return [...new Set(out)];
+  }
+
+  /**
+   * Check a downloaded rule update. Returns { ok: true, clean, counts } or { ok: false, error }.
+   * Anything malformed rejects the whole file, so a broken download changes nothing.
+   */
+  function validateRuleUpdate(data) {
+    try {
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('not a rules file');
+      if (data.format !== 1) throw new Error('unsupported format (expected "format": 1)');
+      if (typeof data.version !== 'string' || !RX.version.test(data.version)) throw new Error('missing or invalid "version"');
+      const add = data.add || {};
+      if (typeof add !== 'object' || Array.isArray(add)) throw new Error('"add" must be an object');
+
+      const brands = {};
+      const rawBrands = add.brands || {};
+      if (typeof rawBrands !== 'object' || Array.isArray(rawBrands)) throw new Error('"brands" must be an object');
+      const keys = Object.keys(rawBrands);
+      if (keys.length > UPDATE_LIMITS.brands) throw new Error(`more than ${UPDATE_LIMITS.brands} brands`);
+      for (const k of keys) {
+        const key = k.toLowerCase();
+        if (!RX.brand.test(key)) throw new Error(`invalid brand name "${k.slice(0, 40)}"`);
+        const domains = cleanList(rawBrands[k], RX.domain, UPDATE_LIMITS.brandDomains);
+        if (!domains.length) throw new Error(`brand "${key}" has no domains`);
+        brands[key] = domains;
+      }
+
+      const clean = {
+        format: 1,
+        version: data.version,
+        published: typeof data.published === 'string' ? data.published.slice(0, 40) : '',
+        add: {
+          brands,
+          shorteners: cleanList(add.shorteners, RX.domain, UPDATE_LIMITS.list),
+          suspiciousTlds: cleanList(add.suspiciousTlds, RX.tld, UPDATE_LIMITS.list),
+          freeHosting: cleanList(add.freeHosting, RX.domain, UPDATE_LIMITS.list),
+          notLookalikes: cleanList(add.notLookalikes, RX.word, UPDATE_LIMITS.list),
+          credentialWords: cleanList(add.credentialWords, RX.word, UPDATE_LIMITS.list),
+          // Never list a whole shared platform or a brand's own site as phishing
+          // (e.g. "github.io" or "sites.google.com" would flag every page on it).
+          knownPhishing: cleanList(add.knownPhishing, RX.domain, UPDATE_LIMITS.knownPhishing).filter((h) => {
+            const d = registrableDomain(h);
+            return !FREE_HOSTING.has(h) && !BUILTIN.freeHosting.includes(d) &&
+              !Object.values(BUILTIN.brands).some((list) => list.some((o) => d === o || d.endsWith('.' + o)));
+          }),
+        },
+      };
+      const counts = {};
+      for (const [k, v] of Object.entries(clean.add)) counts[k] = Array.isArray(v) ? v.length : Object.keys(v).length;
+      return { ok: true, clean, counts };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  }
+
+  function refill(set, items) { set.clear(); for (const x of items) set.add(x); }
+
+  /** Go back to the built-in lists only. */
+  function resetRuleUpdate() {
+    refill(SHORTENERS, BUILTIN.shorteners);
+    refill(SUSPICIOUS_TLDS, BUILTIN.suspiciousTlds);
+    refill(FREE_HOSTING, BUILTIN.freeHosting);
+    refill(MULTI_PART_SUFFIXES, BUILTIN.multiPart);
+    refill(NOT_LOOKALIKES, BUILTIN.notLookalikes);
+    CREDENTIAL_WORDS.length = 0; CREDENTIAL_WORDS.push(...BUILTIN.credentialWords);
+    for (const k of Object.keys(BRANDS)) delete BRANDS[k];
+    Object.assign(BRANDS, JSON.parse(JSON.stringify(BUILTIN.brands)));
+    KNOWN_PHISHING.clear();
+  }
+
+  /** Apply a rule update (validated first). Always starts from the built-in lists. */
+  function applyRuleUpdate(data) {
+    const v = validateRuleUpdate(data);
+    if (!v.ok) return v;
+    resetRuleUpdate();
+    const add = v.clean.add;
+    for (const [k, domains] of Object.entries(add.brands)) BRANDS[k] = [...new Set((BRANDS[k] || []).concat(domains))];
+    add.shorteners.forEach((x) => SHORTENERS.add(x));
+    add.suspiciousTlds.forEach((x) => SUSPICIOUS_TLDS.add(x));
+    add.freeHosting.forEach((x) => { FREE_HOSTING.add(x); MULTI_PART_SUFFIXES.add(x); });
+    add.notLookalikes.forEach((x) => NOT_LOOKALIKES.add(x));
+    add.credentialWords.forEach((x) => { if (!CREDENTIAL_WORDS.includes(x)) CREDENTIAL_WORDS.push(x); });
+    add.knownPhishing.forEach((x) => KNOWN_PHISHING.add(x));
+    return v;
+  }
+
   // ---------------------------------------------------------------- user trust list
 
   /** "https://www.Example.com/x" -> "example.com". Returns '' if it isn't a usable domain. */
@@ -605,7 +736,7 @@
     return false;
   }
 
-  const api = { analyze, registrableDomain, isPrivateTarget, levelFor, applyTrust, isTrusted, normalizeTrusted, destinationOf, SHORTENERS, _internal: { levenshtein, normalizeHomoglyphs, domainFromText, punycodeDecode, isDeceptiveLabel, isOfficial, sameOwner } };
+  const api = { analyze, registrableDomain, isPrivateTarget, levelFor, validateRuleUpdate, applyRuleUpdate, resetRuleUpdate, applyTrust, isTrusted, normalizeTrusted, destinationOf, SHORTENERS, _internal: { levenshtein, normalizeHomoglyphs, domainFromText, punycodeDecode, isDeceptiveLabel, isOfficial, sameOwner } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.LinkRules = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
