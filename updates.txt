@@ -248,7 +248,7 @@ What changed
 
 Step 11 - tooltip in small frames, country domains, short links,
           free hosting, fixed rules address, highlight On hover / Off
-Date: 2026-11-29   Commit: "bugs.txt round 2" (see git log)
+Date: 2026-11-29   Commit: f31f9d3
 
 What changed
 1. Tooltip placement (content.js)
@@ -293,3 +293,47 @@ Testing
   frame, clean/unclean/truncated short links, country notes, On hover / Off outlines,
   popup choices, fixed rules address and 404 message.
 - Tested in Chrome
+
+
+Step 12 - Highlight setting as a checkbox
+Date: 2026-11-29   Commit: 4246b8f
+
+What changed
+- popup: the "On hover / Off" radio buttons were replaced by one checkbox,
+  "Highlight links on hover", matching the other settings (checked = on hover, the default;
+  unchecked = off, tooltips only).
+- The saved setting (highlightMode "hover" / "off") is unchanged, so content.js didn't change.
+
+Testing
+- Popup checks pass: checkbox checked by default, unchecking saves "off", checking saves
+  "hover", an older "always" setting shows as checked.
+
+
+Step 13 - No warnings for links back to the site you're on
+Date: 2026-11-29   Commit: 900de81
+
+Why
+- On a site you already chose to visit (e.g. minesweeper.online), its own links showed
+  Caution because of the ".online" ending.
+
+What changed (content.js)
+- A link whose final destination is the current site gets no score and no outline; with
+  "Also show safe links" on, the tooltip says "Goes to minesweeper.online, the site you're
+  already on." Also applies to short links that resolve back to the current site.
+- A link that only passes through the current site (its own redirect) and forwards elsewhere
+  is judged by the destination only; the current site's ending, free hosting, http etc. no
+  longer count.
+- Kept on purpose: signs that the site itself impersonates someone still warn (look-alike or
+  brand-name domain, reported phishing host, "@" trick, mixed alphabets, text mismatch,
+  executable download), e.g. links on paypal-verify.online stay "Likely dangerous".
+- Each GitHub Pages site is its own site: links within someone.github.io are fine, a link to
+  other.github.io still gets the free-hosting warning.
+
+Testing
+- 10 new simulated-browser checks pass; earlier checks and 34 unit tests still pass.
+
+Note
+- Reported after this step: no green outline on the real close button and no red outline on
+  the fake "Skip ad". Not reproduced with the current code; the same result appears when
+  "Highlight links on hover" is unchecked (possibly an "Off" saved from the earlier radio
+  version) or when the demo tab wasn't refreshed after reloading the extension.
