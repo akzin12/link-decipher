@@ -63,12 +63,14 @@
       .chain ol { margin: 2px 0 0; padding-left: 18px; }
       .chain li { word-break: break-all; }
       .ft { padding: 4px 12px 6px; font-size: 10px; color: #888; border-top: 1px solid #eee; }
-      /* Small frames (ads): only a badge; Shift+S opens the details over the whole frame. */
-      .tip.compact { min-width: 0; border-radius: 8px; }
+      /* Small frames (ads): only a badge; clicking it opens the details over the whole frame. */
+      .tip.compact { min-width: 0; border-radius: 8px; pointer-events: auto; cursor: pointer; }
       .tip.compact .hd { padding: 4px 8px; flex-wrap: wrap; gap: 2px 8px; }
+      .tip.compact:hover .hint { text-decoration: underline; }
       .hint { font-size: 10px; color: #555; }
       .tip.expanded { pointer-events: auto; overflow-y: auto; max-width: none; min-width: 0; }
-      kbd { font: 10px/1 system-ui, sans-serif; border: 1px solid #bbb; border-bottom-width: 2px; border-radius: 3px; padding: 1px 3px; background: #f6f6f6; }
+      .close { display: block; margin: 2px 12px 8px auto; padding: 3px 10px; font: 12px system-ui, sans-serif;
+               border: 1px solid #ccc; border-radius: 6px; background: #f6f6f6; color: #222; cursor: pointer; }
     </style>
     <div class="tip" role="tooltip" aria-live="polite"></div>`;
   const tip = shadow.querySelector('.tip');
@@ -119,7 +121,7 @@
       const ms = typeof a.ms === 'number' ? a.ms.toFixed(2) : '–'; // never crash on a missing timing
       html += `<div class="ft">Analyzed in ${ms} ms · score ${a.score}${a.resolveMs != null ? ` · resolved in ${a.resolveMs} ms` : ''}</div>`;
     }
-    if (tipMode === 'expanded') html += '<div class="ft"><kbd>Esc</kbd> or <kbd>Shift</kbd>+<kbd>S</kbd> to close</div>';
+    if (tipMode === 'expanded') html += '<button class="close" type="button">Close</button>';
     tip.innerHTML = html;
   }
 
@@ -129,7 +131,7 @@
     tip.classList.add('compact');
     tip.classList.remove('expanded');
     tip.innerHTML = `<div class="hd"><span class="badge">${lv === LEVELS.none || lv === LEVELS.realClose ? '✓' : '⚠'} ${esc(lv.label)}</span>` +
-      '<span class="hint"><kbd>Shift</kbd>+<kbd>S</kbd> details</span></div>';
+      '<span class="hint">Click for details</span></div>';
   }
 
   let lastPointer = null; // where the mouse is, to pick the right line of a link that wraps
@@ -222,6 +224,58 @@
     tipMode = 'full';
     currentLink = null;
   }
+
+  // ---- badge (small frames): click for details. It disappears as soon as the cursor is
+  // anywhere other than the link, the badge, or the narrow strip of gap directly between
+  // them (the path from the link to the badge). Chrome doesn't always send mouseenter/
+  // mouseleave (e.g. when the badge appears under a still cursor, or the cursor leaves an
+  // iframe), so the cursor position is checked on the mouse events themselves.
+  const SLACK = 2; // px of tolerance around the boxes
+
+  function inBox(x, y, r) {
+    return r.right >= r.left && r.bottom >= r.top &&
+      x >= r.left - SLACK && x <= r.right + SLACK && y >= r.top - SLACK && y <= r.bottom + SLACK;
+  }
+
+  /** Is the point over the link, the badge, or the gap strip between them? */
+  function overLinkOrBadge(x, y) {
+    if (!currentLink) return false;
+    const links = [...currentLink.getClientRects()].filter((r) => r.width || r.height);
+    const b = tip.getBoundingClientRect();
+    if (links.some((r) => inBox(x, y, r)) || inBox(x, y, b)) return true;
+    // Strip between the link and the badge: where they overlap horizontally, between
+    // the nearer edges vertically (the badge is placed straight below or above the link).
+    return links.some((r) => inBox(x, y, {
+      left: Math.max(r.left, b.left), right: Math.min(r.right, b.right),
+      top: Math.min(r.bottom, b.bottom), bottom: Math.max(r.top, b.top),
+    }));
+  }
+
+  /** Leaving the badge area: hide unless the cursor is still on the link / badge / gap. */
+  function checkPointer(x, y) {
+    if (tipMode === 'compact' && currentLink && !overLinkOrBadge(x, y)) hide();
+  }
+
+  document.addEventListener('mousemove', (e) => checkPointer(e.clientX, e.clientY), { capture: true, passive: true });
+  // The cursor left this frame / window entirely: no more mouse moves will arrive here.
+  document.documentElement.addEventListener('mouseleave', () => { if (tipMode === 'compact') hide(); });
+
+  tip.addEventListener('mouseleave', (e) => {
+    if (tipMode !== 'compact') return;
+    if (currentLink && e.relatedTarget && currentLink.contains(e.relatedTarget)) return; // back onto the link
+    checkPointer(e.clientX, e.clientY);
+  });
+  tip.addEventListener('click', (e) => {
+    // Keep the click away from the page (e.g. so an ad doesn't count it).
+    e.stopPropagation();
+    e.preventDefault();
+    if (tipMode === 'compact') {
+      tipMode = 'expanded';
+      rerender();
+    } else if (tipMode === 'expanded' && e.target.closest && e.target.closest('.close')) {
+      hide();
+    }
+  });
 
   // ------------------------------------------------------------ DOM-level checks (overlays, invisible links)
   function domReasons(link, a) {
@@ -461,8 +515,16 @@
     if (!link) return;
     if (e.relatedTarget && link.contains(e.relatedTarget)) return;
     clearTimeout(hoverTimer);
-    // Expanded details stay open while the mouse moves into them; Esc closes.
-    if (link === currentLink && tipMode !== 'expanded') hide();
+    if (link !== currentLink) return;
+    // Expanded details stay open (Close, Esc or a click outside closes them).
+    if (tipMode === 'expanded') return;
+    if (tipMode === 'compact') {
+      // Hide right away, unless the cursor is heading onto the badge (or already over it).
+      if (e.relatedTarget === hostEl) return;
+      checkPointer(e.clientX, e.clientY);
+      return;
+    }
+    hide();
   }, true);
 
   // Keyboard users: show on focus
@@ -474,21 +536,7 @@
     if (linkFrom(e.target) === currentLink && tipMode !== 'expanded') hide();
   }, true);
 
-  function isTyping(t) {
-    return t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-  }
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { hide(); return; }
-    // Shift+S: open / close the full details (mainly for the badge in small ad frames).
-    if ((e.key === 'S' || e.key === 's') && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey &&
-        currentLink && lastRender && tip.classList.contains('show') && !isTyping(e.target)) {
-      e.preventDefault();
-      e.stopPropagation();
-      tipMode = tipMode === 'expanded' ? 'full' : 'expanded';
-      rerender();
-    }
-  }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); }, true);
   // Clicking outside the expanded details closes them.
   document.addEventListener('mousedown', (e) => {
     if (tipMode === 'expanded' && !e.composedPath().includes(hostEl)) hide();

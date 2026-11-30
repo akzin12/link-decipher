@@ -337,3 +337,45 @@ Note
   the fake "Skip ad". Not reproduced with the current code; the same result appears when
   "Highlight links on hover" is unchecked (possibly an "Off" saved from the earlier radio
   version) or when the demo tab wasn't refreshed after reloading the extension.
+
+
+Step 14 - "Show timing" crash on javascript: links
+Date: 2026-11-29   Commit: a9e6d1e
+
+Problem (found testing in Chrome on minesweeper.online)
+- "Uncaught (in promise) TypeError: Cannot read properties of undefined (reading 'toFixed')"
+  at content.js:119. With "Show timing" on, hovering a javascript:void(0) close button
+  crashed the tooltip: analyze() results for skipped links (javascript: page code, mailto:/
+  tel:/sms:, unreadable addresses) had no "ms" timing value.
+
+What changed
+- rules.js: skipped results come from one helper that records "ms" like every other result.
+- content.js: the timing line shows "–" instead of crashing if "ms" is ever missing.
+
+Testing
+- Every result type has a numeric ms; with "Show timing" on, real and fake close buttons render
+  "Analyzed in 0.xx ms" with no errors; each fix also works on its own.
+
+
+Step 15 - Clickable badge in small frames; disappears right after unhover
+Date: 2026-11-29   Commit: (committed separately by the user)
+
+What changed (content.js)
+- Shift+S was removed. The badge in small frames now reads "⚠ Likely dangerous · Click for
+  details"; clicking it opens the full details over the frame with a Close button (Esc or a
+  click outside also closes them). The click isn't passed to the page, so an ad doesn't count it.
+- The badge disappears as soon as the cursor is anywhere other than the link, the badge, or the
+  narrow strip of gap leading from the link to the badge (so it can still be reached and
+  clicked). No delay.
+- Bug found in Chrome: the badge sometimes stayed after the first time. It relied only on
+  mouseenter/mouseleave, which Chrome doesn't always send (badge appearing under a still cursor,
+  cursor leaving an iframe). The cursor position is now checked on every mouse move, and the
+  badge hides when the cursor leaves the frame.
+- Expanded details stay open while the mouse moves; full-size tooltips are unchanged.
+- README updated: badge click, the "Highlight links on hover" checkbox, and links back to the
+  site you're on (step 13).
+
+Testing
+- 17 simulated-browser checks pass: leaving in every direction hides it right away, the path to
+  the badge keeps it, clicking opens details, 4 repeated hovers, leaving the frame.
+- Earlier same-site and timing checks and 34 unit tests still pass.

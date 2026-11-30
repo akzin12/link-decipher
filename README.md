@@ -11,8 +11,8 @@ CS 487 Final Project, Startup track. Aye Kyawt Zin (azin2).
 3. To use the demo page, open the extension's **Details** and turn on **Allow access to file URLs**.
    Or serve it instead: `cd demo && python3 -m http.server 8000`, then open http://localhost:8000/demo.html.
 4. Hover over links, or move to them with Tab. Click the toolbar icon for settings, a "paste a link to check" box, and your list of trusted sites.
-   The hovered link is outlined in the colour of its warning (**Highlight links: On hover**, the default); choose **Off** for tooltips only.
-   In a small frame (such as an ad) where the full tooltip doesn't fit, only a badge is shown: press **Shift+S** for the details.
+   The hovered link is outlined in the colour of its warning (**Highlight links on hover**, checked by default); uncheck it for tooltips only.
+   In a small frame (such as an ad) where the full tooltip doesn't fit, only a badge is shown: **click the badge** for the details.
    For the demo, turn on **Show timing** to display analysis latency in each tooltip.
 
 > The two short links in `demo/demo.html` are real: the bit.ly link goes to cs.uic.edu and the tinyurl link to uic.edu,
@@ -83,6 +83,12 @@ don't count as countries.
 A short link that fully resolves to a destination with no warning signs shows **No warning signs** ("Short link to uic.edu").
 Link text that names a domain in the redirect path (e.g. "bit.ly link to UIC") isn't treated as a mismatch.
 
+Links back to the site you're on aren't warned about: on minesweeper.online, a link to minesweeper.online gets no score
+(not even for its `.online` ending), and a link that only passes through the site is judged by its destination. Signs that
+the site itself impersonates someone still warn (look-alike or brand-name domain, reported phishing host, `@` trick, mixed
+alphabets, text mismatch, executable download), so a phishing page's own links stay flagged. Each GitHub Pages site counts
+as its own site.
+
 Plain `javascript:void(0)` links and ordinary function calls (`javascript:showMenu()`) are not warnings: normal sites use them for menus, tabs and real close buttons.
 
 Score → level: 0 = no warning signs, 1–2 = caution, 3–5 = suspicious, 6+ = likely dangerous.
@@ -105,8 +111,8 @@ Results are written to `eval/results.csv` and `eval/results.json`. If `malicious
 
 ## Optional features
 
-* **Highlight links** (popup): **On hover** (default) outlines the link you point at in the colour of its tooltip: solid red = likely dangerous, dashed red = suspicious, dotted amber = caution, green = real close button. The outline comes from the tooltip's own final result (after unshortening too), so the two always agree, and it is removed when the pointer leaves. **Off** shows tooltips only. A close button counts as real when it stays on the page (`javascript:void(0)` or `#`, with no inline `onclick` that opens another page). Handlers added by page scripts can't be seen, so green means "doesn't link anywhere", not a guarantee. The page's own styling is saved and restored.
-* **Small frames**: when the full tooltip can't be shown completely (typically inside an ad frame), only a badge with the level appears. **Shift+S** opens the full details over the frame; **Esc**, **Shift+S** again, or a click outside closes them. Shift+S is ignored while you type in a text box. Sizes are measured with `visualViewport`, which also follows pinch-zoom.
+* **Highlight links on hover** (popup checkbox, checked by default): outlines the link you point at in the colour of its tooltip: solid red = likely dangerous, dashed red = suspicious, dotted amber = caution, green = real close button. The outline comes from the tooltip's own final result (after unshortening too), so the two always agree, and it is removed when the pointer leaves. Unchecked, only tooltips are shown, and real close buttons stay quiet. A close button counts as real when it stays on the page (`javascript:void(0)` or `#`, with no inline `onclick` that opens another page). Handlers added by page scripts can't be seen, so green means "doesn't link anywhere", not a guarantee. The page's own styling is saved and restored.
+* **Small frames**: when the full tooltip can't be shown completely (typically inside an ad frame), only a badge appears, e.g. "⚠ Likely dangerous · Click for details". **Clicking the badge** opens the full details over the frame, with a **Close** button; **Esc** or a click outside also closes them. The click on the badge isn't passed to the page, so an ad doesn't count it. The badge disappears as soon as the cursor is anywhere other than the link, the badge, or the narrow strip of gap leading from the link to the badge. The cursor position is checked on every mouse move, because Chrome doesn't always send enter/leave events (e.g. when the cursor leaves an iframe). Sizes are measured with `visualViewport`, which also follows pinch-zoom.
 * **Trusted sites**: links whose final destination is a trusted site (or one of its subdomains) are never flagged. Add sites in the popup, or click **I trust …** after checking a link. Trusting a redirector (e.g. `google.com`) does not trust the sites it forwards to.
 
 * **Rule updates** (popup → *Rule updates*): **Fetch latest rules** downloads the rules file now, and **Update rules automatically** checks it once a day (off by default). The file is data only (extra brands, shorteners, endings, words, and hosts from the OpenPhish feed), never code. It can only add to the built-in lists. Every download is validated, and a bad file is rejected and changes nothing. **Use built-in only** removes downloaded rules.
