@@ -339,18 +339,22 @@
     let embeddedTarget = null;
     let isShortener = false;
     const add = (id, points, text) => reasons.push({ id, points, text });
+    // Result for links that aren't analyzed further. Includes the timing (ms) like
+    // every other result, so callers can rely on it (e.g. "Show timing").
+    const skip = (why) => ({ url: href, host: '', domain: '', score: 0, level: 'none', reasons: [], skipped: why,
+      ms: (typeof performance !== 'undefined' ? performance : Date).now() - t0 });
 
     let url;
     try {
       url = new URL(href);
     } catch (e) {
-      return { url: href, host: '', domain: '', score: 0, level: 'none', reasons: [], skipped: 'unparseable' };
+      return skip('unparseable');
     }
 
     const scheme = url.protocol.replace(':', '').toLowerCase();
 
     if (scheme === 'mailto' || scheme === 'tel' || scheme === 'sms') {
-      return { url: href, host: '', domain: '', score: 0, level: 'none', reasons: [], skipped: 'not-web' };
+      return skip('not-web');
     }
     if (scheme === 'javascript') {
       // "javascript:void(0)" and plain function calls are how normal sites build menus,
@@ -372,7 +376,7 @@
         add('js-obfuscated', 3, 'Clicking runs hidden (encoded) code, a common trick to disguise where a link goes.');
       }
       if (!reasons.length) {
-        return { url: href, host: '', domain: '', score: 0, level: 'none', reasons: [], skipped: 'page-script' };
+        return skip('page-script');
       }
       return finish();
     }

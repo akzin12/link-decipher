@@ -116,7 +116,8 @@
     if (reasons.length) html += `<ul>${reasons.slice(0, 5).map((r) => `<li>${esc(r.text)}</li>`).join('')}</ul>`;
     if (extra) html += extra;
     if (settings.showTiming) {
-      html += `<div class="ft">Analyzed in ${a.ms.toFixed(2)} ms · score ${a.score}${a.resolveMs != null ? ` · resolved in ${a.resolveMs} ms` : ''}</div>`;
+      const ms = typeof a.ms === 'number' ? a.ms.toFixed(2) : '–'; // never crash on a missing timing
+      html += `<div class="ft">Analyzed in ${ms} ms · score ${a.score}${a.resolveMs != null ? ` · resolved in ${a.resolveMs} ms` : ''}</div>`;
     }
     if (tipMode === 'expanded') html += '<div class="ft"><kbd>Esc</kbd> or <kbd>Shift</kbd>+<kbd>S</kbd> to close</div>';
     tip.innerHTML = html;
