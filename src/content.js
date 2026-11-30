@@ -109,7 +109,7 @@
     tip.classList.remove('compact');
     const destDomain = a.realClose ? 'Stays on this page'
       : LinkRules.destinationOf(a) || (/^javascript:/i.test(a.url) ? 'Runs code on this page' : a.url.split(':')[0] + ':');
-    const reasons = a.reasons.filter((r) => r.points > 0 || ['embedded-redirect', 'shortener', 'trusted', 'real-close'].includes(r.id));
+    const reasons = a.reasons.filter((r) => r.points > 0 || ['embedded-redirect', 'shortener', 'trusted', 'real-close', 'same-site'].includes(r.id));
     let html = `<div class="hd"><span class="badge">${esc(lv.label)}</span></div>
       <div class="dest"><div class="lbl">Actually goes to</div><div class="dom">${esc(destDomain)}</div></div>
       <div class="full">${esc(a.resolvedUrl || a.url)}</div>`;
@@ -351,10 +351,42 @@
     return `<div class="chain">Redirect path${res.truncated ? ' (stopped after limit)' : ''}:<ol>${items}</ol></div>`;
   }
 
+  // ------------------------------------------------------------ links back to the site you're on
+  // You already chose to visit this site, so a link that goes back to it (or that only
+  // passes through it) isn't warned about for things like its ending (.online), free
+  // hosting or http. Signs that the site itself impersonates someone are kept, though:
+  // being on a site doesn't make it safe (e.g. a phishing page linking to its own login form).
+  const SITE_IMPERSONATION = new Set(['known-phishing', 'typosquat', 'brand-in-host', 'userinfo', 'punycode', 'text-mismatch', 'download-exe']);
+  // Rules about the address of the site itself (not where a redirect forwards you).
+  const ORIGIN_HOST_RULES = new Set(['tld', 'free-hosting', 'many-subdomains', 'hyphens', 'http', 'port', 'credential-words', 'country-domain', 'ip-host', 'brand-in-path']);
+
+  function pageDomain() {
+    return /^https?:$/.test(location.protocol) ? LinkRules.registrableDomain(location.hostname) : '';
+  }
+
+  function applySameSite(a) {
+    const page = pageDomain();
+    if (!page || a.trusted || a.realClose) return a;
+    const dest = LinkRules.destinationOf(a);
+    const viaOrigin = a.domain === page; // the link's own address is this site
+    if (dest !== page && !viaOrigin) return a;
+    // Only the site's own signals count here, not those of a site it forwards to.
+    const own = a.reasons.filter((r) => !/^(fwd|res):/.test(r.id));
+    if (own.some((r) => SITE_IMPERSONATION.has(r.id))) return a;
+    if (dest === page) {
+      return { ...a, score: 0, level: 'none', sameSite: true,
+        reasons: [{ id: 'same-site', points: 0, text: `Goes to ${page}, the site you're already on.` }] };
+    }
+    // Passes through this site and forwards elsewhere: judge only the destination.
+    const reasons = a.reasons.filter((r) => !ORIGIN_HOST_RULES.has(r.id));
+    const score = reasons.reduce((s, r) => s + r.points, 0);
+    return { ...a, reasons, score, level: LinkRules.levelFor(score) };
+  }
+
   function show(link) {
     if (!settings.enabled || !link.isConnected) return;
     if (!link.href || /^(mailto|tel|sms):/i.test(link.href)) return;
-    const a = LinkRules.applyTrust(analyzeLink(link), settings.trustedDomains);
+    const a = applySameSite(LinkRules.applyTrust(analyzeLink(link), settings.trustedDomains));
     if (a.skipped) return;
     if (currentLink && currentLink !== link) unmark(currentLink);
     currentLink = link;
@@ -406,8 +438,8 @@
       : a.reasons;
     const reasons = own.concat(fin.reasons.map((r) => ({ ...r, id: 'res:' + r.id, text: 'Final destination: ' + r.text })));
     const score = reasons.reduce((s, r) => s + r.points, 0);
-    return LinkRules.applyTrust({ ...a, reasons, score, level: LinkRules.levelFor(score),
-      resolvedUrl: res.finalUrl, resolvedDomain, resolveMs: res.ms }, settings.trustedDomains);
+    return applySameSite(LinkRules.applyTrust({ ...a, reasons, score, level: LinkRules.levelFor(score),
+      resolvedUrl: res.finalUrl, resolvedDomain, resolveMs: res.ms }, settings.trustedDomains));
   }
 
   // ------------------------------------------------------------ events (delegated: zero per-link cost on big pages)
