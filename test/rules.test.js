@@ -43,10 +43,16 @@ test('private target guard', () => {
 });
 
 // ---- false-positive fixes
-test('brand country sites are official', () => {
-  for (const u of ['https://www.amazon.fr/', 'https://www.amazon.co.jp/', 'https://mail.google.co.jp/', 'https://www.paypal.de/', 'https://www.amazon.com.br/']) {
-    assert.strictEqual(lvl(u), 'none', u);
+test('brand country sites: not flagged as impersonation, but can\'t be confirmed', () => {
+  for (const u of ['https://www.amazon.fr/', 'https://www.amazon.co.jp/', 'https://mail.google.co.jp/', 'https://www.paypal.de/', 'https://www.amazon.com.br/', 'https://chase.pl/login']) {
+    const a = R.analyze(u);
+    assert.strictEqual(a.level, 'caution', u);
+    assert.deepStrictEqual(a.reasons.map((r) => r.id), ['country-domain'], u);
   }
+  assert.match(R.analyze('https://chase.pl/login').reasons[0].text, /can't confirm that chase\.pl belongs to Chase.*\(\.pl\)/);
+});
+test('country domains on the brand\'s own list need no note', () => {
+  for (const u of ['https://www.amazon.co.uk/', 'https://www.amazon.de/', 'https://www.dhl.de/']) assert.strictEqual(lvl(u), 'none', u);
 });
 test('anything between the brand and the country ending is flagged', () => {
   for (const u of ['https://amazon-login.de/', 'https://amazon.secure.de/', 'https://amazon.com.evil.fr/', 'https://www.amazon.co.xyz/']) {
@@ -168,4 +174,17 @@ test('rule update: reset goes back to built-in rules, re-apply does not stack', 
 test('published rules file is valid', () => {
   const f = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '../rules/rules-update.json'), 'utf8'));
   assert.ok(R.validateRuleUpdate(f).ok);
+});
+
+// ---- free hosting
+test('free hosting alone is a Suspicious warning, github.io included', () => {
+  for (const u of ['https://someone.github.io/', 'https://account-page.pages.dev/', 'https://site.netlify.app/', 'https://x.duckdns.org/', 'https://gateway.pinata.cloud/ipfs/abc']) {
+    const a = R.analyze(u);
+    assert.strictEqual(a.level, 'suspicious', u);
+    assert.match(a.reasons.find((r) => r.id === 'free-hosting').text, /anyone can publish a page\. Don't enter passwords unless you know who runs it\./, u);
+  }
+});
+test('free hosting adds up with other signs', () => {
+  assert.strictEqual(R.analyze('https://login-portal.github.io/verify').score, 5);      // + login words
+  assert.strictEqual(lvl('https://microsoft-docs-share.netlify.app/'), 'danger');    // + brand name
 });

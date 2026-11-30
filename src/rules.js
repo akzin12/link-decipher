@@ -41,7 +41,7 @@
     'github.io', 'herokuapp.com', 'vercel.app', 'netlify.app', 'pages.dev', 'web.app',
     'firebaseapp.com', 'blogspot.com', 'azurewebsites.net', 'appspot.com', 'workers.dev',
     'glitch.me', 'repl.co', 'weebly.com', 'wixsite.com', '000webhostapp.com', 'ngrok.io',
-    'ngrok-free.app', 'r2.dev', 'onrender.com',
+    'ngrok-free.app', 'r2.dev', 'onrender.com', 'duckdns.org', 'craftum.io', 'pinata.cloud', 'dweb.link',
   ]);
 
   // Free hosting platforms: anyone can create a subdomain, frequently abused.
@@ -49,7 +49,7 @@
     'github.io', 'herokuapp.com', 'vercel.app', 'netlify.app', 'pages.dev', 'web.app',
     'firebaseapp.com', 'blogspot.com', 'azurewebsites.net', 'appspot.com', 'workers.dev',
     'glitch.me', 'repl.co', 'weebly.com', 'wixsite.com', '000webhostapp.com', 'ngrok.io',
-    'ngrok-free.app', 'r2.dev', 'onrender.com',
+    'ngrok-free.app', 'r2.dev', 'onrender.com', 'duckdns.org', 'craftum.io', 'pinata.cloud', 'dweb.link',
   ]);
 
   // brand keyword -> official registrable domains
@@ -194,6 +194,16 @@
     if (!isCountrySuffix(suffix)) return false;
     const label = domain.slice(0, domain.length - suffix.length - 1);
     return label === brand || label === BRANDS[brand][0].split('.')[0];
+  }
+
+  /**
+   * Brand whose name + a country ending this domain is (e.g. chase.pl -> "chase"), when the
+   * domain isn't one of the brand's listed domains. Such domains are treated as the brand's
+   * country site, but brands don't own their name in every country, so it can't be confirmed.
+   */
+  function unconfirmedCountryBrand(domain) {
+    return Object.keys(BRANDS).find((b) =>
+      !BRANDS[b].some((d) => domain === d || domain.endsWith('.' + d)) && isOfficial(b, domain)) || null;
   }
 
   /** Two domains belong to the same company (amazon.com / amazon.de, twitter.com / x.com). */
@@ -452,10 +462,19 @@
       }
     }
 
-    // 5. Free hosting platforms (anyone can create a page)
+    // 4d. Brand name + country ending that isn't on the brand's list (chase.pl, amazon.pl)
+    const countryBrand = isIPHost(host) ? null : unconfirmedCountryBrand(domain);
+    if (countryBrand) {
+      const name = countryBrand.charAt(0).toUpperCase() + countryBrand.slice(1);
+      add('country-domain', 1, `Link Decipher can't confirm that ${domain} belongs to ${name}: companies don't own their name in every country. Check that the country ending (.${publicSuffixOf(domain)}) matches the site you came from.`);
+    }
+
+    // 5. Free hosting platforms (anyone can publish a page). The platform's own root
+    //    domain counts too, for path-based gateways like ipfs.io/ipfs/...
     const suffix = publicSuffixOf(domain);
-    if (FREE_HOSTING.has(suffix)) {
-      add('free-hosting', hasCredentialWords ? 2 : 1, `Hosted on ${suffix}, a free service where anyone can create a page.`);
+    const freeHost = FREE_HOSTING.has(suffix) ? suffix : FREE_HOSTING.has(host) ? host : null;
+    if (freeHost) {
+      add('free-hosting', 3, `Hosted on ${freeHost}, a free service where anyone can publish a page. Don't enter passwords unless you know who runs it.`);
     }
 
     // 6. Suspicious TLD
@@ -487,7 +506,7 @@
     }
 
     // 10. Credential bait words on a non-official domain
-    if (hasCredentialWords && !reasons.some((r) => r.id.startsWith('brand') || r.id === 'typosquat') && (SUSPICIOUS_TLDS.has(tld) || FREE_HOSTING.has(suffix) || isIPHost(host))) {
+    if (hasCredentialWords && !reasons.some((r) => r.id.startsWith('brand') || r.id === 'typosquat') && (SUSPICIOUS_TLDS.has(tld) || freeHost || isIPHost(host))) {
       add('credential-words', 2, 'Uses words like "login", "verify", or "account" on an untrusted kind of site.');
     }
 
@@ -736,7 +755,7 @@
     return false;
   }
 
-  const api = { analyze, registrableDomain, isPrivateTarget, levelFor, validateRuleUpdate, applyRuleUpdate, resetRuleUpdate, applyTrust, isTrusted, normalizeTrusted, destinationOf, SHORTENERS, _internal: { levenshtein, normalizeHomoglyphs, domainFromText, punycodeDecode, isDeceptiveLabel, isOfficial, sameOwner } };
+  const api = { analyze, registrableDomain, isPrivateTarget, levelFor, validateRuleUpdate, applyRuleUpdate, resetRuleUpdate, applyTrust, isTrusted, normalizeTrusted, destinationOf, SHORTENERS, _internal: { levenshtein, normalizeHomoglyphs, domainFromText, punycodeDecode, isDeceptiveLabel, isOfficial, sameOwner, unconfirmedCountryBrand, publicSuffixOf } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.LinkRules = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

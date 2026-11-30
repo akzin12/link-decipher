@@ -244,3 +244,52 @@ What changed
 - Not pushed: eval/.env (the new key), raw feed downloads (git-ignored), and
   eval/malicious.txt (a list of live phishing/malware links).
 - Pushed master to GitHub.
+
+
+Step 11 - tooltip in small frames, country domains, short links,
+          free hosting, fixed rules address, highlight On hover / Off
+Date: 2026-11-29   Commit: "bugs.txt round 2" (see git log)
+
+What changed
+1. Tooltip placement (content.js)
+   - The visible area is measured with visualViewport (follows pinch-zoom, frame size).
+   - If the full tooltip can't be shown completely above or below the link (typically in a
+     small ad frame), only a badge is shown: "⚠ Likely dangerous · Shift+S details".
+   - Shift+S opens the full details over the frame (scrollable); Esc, Shift+S again, or a
+     click outside closes them. Ignored while typing in a text box.
+2. Foreign country domains (rules.js, content.js)
+   - Brand name + a country ending not on the brand's list (chase.pl) now gets Caution:
+     "Link Decipher can't confirm that chase.pl belongs to Chase ... Check that the country
+     ending (.pl) matches the site you came from."
+   - Dropped automatically when consistent: the page has the same country ending, or is the
+     same company (amazon.pl linked from amazon.com).
+3. Short links (content.js)
+   - A short link that fully resolves to a destination with no warning signs shows
+     "No warning signs" ("Short link to uic.edu. The destination has no warning signs.").
+   - Bug fix: link text naming a domain in the redirect path ("bit.ly short link to UIC CS")
+     is no longer reported as a text mismatch.
+4. Free hosting (rules.js)
+   - Now Suspicious on its own (3 points, was 1), github.io included. Message: "Hosted on X,
+     a free service where anyone can publish a page. Don't enter passwords unless you know
+     who runs it." Added duckdns.org, craftum.io, pinata.cloud, dweb.link.
+   - On the earlier real sample, 20 of 35 missed phishing links were on free hosting.
+5. Rule updates (background.js, popup)
+   - "Rules source" box and its saved setting removed (old setting deleted on install/update).
+   - Fixed address RULES_URL in background.js:
+     https://raw.githubusercontent.com/akzin12/link-decipher/master/rules/rules-update.json
+     (works once the repo is public; until then: "Rule updates aren't published yet.").
+6/7. Highlighting (content.js, popup)
+   - Two choices: "On hover" (default) or "Off". The "Always" mode and its page scanning
+     were removed.
+   - On hover: the hovered link is outlined from the tooltip's own final result (after
+     unshortening too), so outline and tooltip always agree; removed when the pointer leaves.
+     Colours: solid red, dashed red, dotted amber, green for real close buttons.
+   - Off: tooltips only; real close buttons stay quiet.
+- README.md and the demo page's close-button note updated to match.
+
+Testing
+- 34 unit tests pass (country-domain and free-hosting tests added/updated).
+- Simulated-browser checks pass: footer and zoomed placement, badge + Shift+S in a 300x250
+  frame, clean/unclean/truncated short links, country notes, On hover / Off outlines,
+  popup choices, fixed rules address and 404 message.
+- Tested in Chrome

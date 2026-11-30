@@ -152,19 +152,24 @@ async function resolve(url) {
 
 // ------------------------------------------------------------ rule updates
 // Downloads a rules file (data only: brand/shortener/ending lists and reported
-// phishing hosts) from the source URL set in the popup. Manual ("Check now") or
-// automatic once a day. Off by default; nothing is sent except a plain GET for the file.
+// phishing hosts) from RULES_URL. Manual ("Fetch latest rules") or automatic once a
+// day. Off by default; nothing is sent except a plain GET for the file.
 // The file is validated by rules.js; a bad file is rejected and changes nothing.
+
+// Placeholder: the published rules file in the project's GitHub repository. It starts
+// working once the repository is public (until then GitHub answers 404).
+const RULES_URL = 'https://raw.githubusercontent.com/akzin12/link-decipher/master/rules/rules-update.json';
 const RULES_ALARM = 'rules-update';
 const RULES_TIMEOUT_MS = 10000;
 const RULES_MAX_BYTES = 2 * 1024 * 1024;
-const RULE_DEFAULTS = { autoUpdateRules: false, rulesUrl: '' };
+const RULE_DEFAULTS = { autoUpdateRules: false };
 
 async function fetchRulesFile(url) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), RULES_TIMEOUT_MS);
   try {
     const res = await fetch(url, { credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: ctrl.signal });
+    if (res.status === 404) throw new Error('rule updates aren’t published yet');
     if (!res.ok) throw new Error(`the server answered HTTP ${res.status}`);
     const text = await res.text();
     if (text.length > RULES_MAX_BYTES) throw new Error('the file is too large');
@@ -177,16 +182,12 @@ async function fetchRulesFile(url) {
 }
 
 async function updateRules() {
-  const { rulesUrl } = await chrome.storage.sync.get(RULE_DEFAULTS);
-  const url = String(rulesUrl || '').trim();
+  const url = RULES_URL;
   const now = Date.now();
   const fail = async (error) => {
     await chrome.storage.local.set({ ruleUpdateStatus: { ok: false, error, checkedAt: now } });
     return { ok: false, error };
   };
-  if (!url) return fail('No rules source is set.');
-  if (!/^https:\/\//i.test(url)) return fail('The rules source must be an https:// address.');
-  if (LinkRules.isPrivateTarget(url)) return fail('The rules source points to a private network address.');
 
   let data;
   try {
@@ -196,7 +197,7 @@ async function updateRules() {
     queue = p.catch(() => {});
     data = await p;
   } catch (e) {
-    return fail(`Could not download rules: ${e.message}.`);
+    return fail(/published yet/.test(e.message) ? 'Rule updates aren’t published yet.' : `Could not download rules: ${e.message}.`);
   }
   const v = LinkRules.validateRuleUpdate(data);
   if (!v.ok) return fail(`The rules file was rejected: ${v.error}.`);
@@ -225,11 +226,12 @@ chrome.storage.onChanged.addListener((ch, area) => {
   if ('autoUpdateRules' in ch) {
     syncRulesAlarm();
     if (ch.autoUpdateRules.newValue) updateRules(); // fetch right away when turned on
-  } else if ('rulesUrl' in ch) {
-    chrome.storage.sync.get(RULE_DEFAULTS).then((s) => { if (s.autoUpdateRules && s.rulesUrl) updateRules(); });
   }
 });
-chrome.runtime.onInstalled.addListener(syncRulesAlarm);
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.storage.sync.remove('rulesUrl'); // the old "Rules source" setting is no longer used
+  syncRulesAlarm();
+});
 chrome.runtime.onStartup.addListener(syncRulesAlarm);
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

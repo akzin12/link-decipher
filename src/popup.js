@@ -1,10 +1,19 @@
-const TOGGLES = { enabled: true, highlightRisky: false, showSafe: false, resolveShortLinks: true, showTiming: false, autoUpdateRules: false };
+const TOGGLES = { enabled: true, showSafe: false, resolveShortLinks: true, showTiming: false, autoUpdateRules: false };
 
 chrome.storage.sync.get(TOGGLES, (s) => {
   for (const k of Object.keys(TOGGLES)) {
     const el = document.getElementById(k);
     el.checked = !!s[k];
     el.addEventListener('change', () => chrome.storage.sync.set({ [k]: el.checked }));
+  }
+});
+
+// Highlight mode: "hover" (default) or "off". (Older versions' "always" counts as "hover".)
+chrome.storage.sync.get({ highlightMode: 'hover' }, (s) => {
+  const mode = s.highlightMode === 'off' ? 'off' : 'hover';
+  for (const el of document.querySelectorAll('input[name="highlightMode"]')) {
+    el.checked = el.value === mode;
+    el.addEventListener('change', () => { if (el.checked) chrome.storage.sync.set({ highlightMode: el.value }); });
   }
 });
 
@@ -109,7 +118,7 @@ function renderRuleStatus(update, status, message) {
   } else if (status && !status.ok) {
     text = `Last check (${ago(status.checkedAt)}) failed: ${status.error} ` + text;
   }
-  if ((message && /fail|could not|rejected|no rules source|must be/i.test(message)) || (!message && status && !status.ok)) el.classList.add('err');
+  if ((message && /fail|could not|rejected|published yet/i.test(message)) || (!message && status && !status.ok)) el.classList.add('err');
   else if (message) el.classList.add('ok');
   el.textContent = text;
   document.getElementById('rulesReset').hidden = !update;
@@ -134,26 +143,13 @@ document.getElementById('rulesCheck').addEventListener('click', () => {
     btn.disabled = false;
     btn.textContent = 'Fetch latest rules';
     if (chrome.runtime.lastError || !res) { refreshRules('Could not reach the extension background.'); return; }
-    if (!res.ok) {
-      refreshRules(res.error);
-      if (/no rules source/i.test(res.error)) document.getElementById('rulesSource').open = true;
-      return;
-    }
+    if (!res.ok) { refreshRules(res.error); return; }
     refreshRules(res.upToDate ? 'Already up to date.' : `Updated to version ${res.version}.`);
   });
 });
 
 document.getElementById('rulesReset').addEventListener('click', () => {
   chrome.runtime.sendMessage({ type: 'resetRules' }, () => refreshRules('Downloaded rules removed.'));
-});
-
-chrome.storage.sync.get({ rulesUrl: '' }, (s) => { document.getElementById('rulesUrl').value = s.rulesUrl || ''; });
-document.getElementById('rulesUrlSave').addEventListener('click', () => {
-  const v = document.getElementById('rulesUrl').value.trim();
-  const msg = document.getElementById('rulesUrlMsg');
-  if (v && !/^https:\/\/[^\s/]+\.[^\s/]+\/\S*$/i.test(v)) { msg.style.color = ''; msg.textContent = 'Use a full https:// address of a rules file.'; return; }
-  msg.textContent = '';
-  chrome.storage.sync.set({ rulesUrl: v }, () => { msg.style.color = '#1e8e3e'; msg.textContent = v ? 'Saved.' : 'Cleared.'; });
 });
 
 // Auto-update fetches in the background; show the result when it lands.

@@ -12,7 +12,10 @@
   window.__linkDecipher = true;
 
   const HOVER_DELAY_MS = 250;
-  const settings = { showSafe: false, resolveShortLinks: true, showTiming: false, enabled: true, highlightRisky: false, trustedDomains: [] };
+  // highlightMode: 'hover' = outline the link under the pointer (default), 'off' = no outlines.
+  // (Older versions had "always", which now counts as 'hover'.)
+  const settings = { showSafe: false, resolveShortLinks: true, showTiming: false, enabled: true, highlightMode: 'hover', trustedDomains: [] };
+  const highlightMode = () => (settings.highlightMode === 'off' ? 'off' : 'hover');
   // Nothing is shown until the saved settings have loaded, so the first hover
   // on a page can't use the defaults instead of the user's choices.
   const settingsLoaded = new Promise((done) => chrome.storage.sync.get(settings, (s) => { Object.assign(settings, s); done(); }));
@@ -31,7 +34,7 @@
     }
     if (area !== 'sync') return;
     for (const k in ch) settings[k] = ch[k].newValue;
-    if ('highlightRisky' in ch || 'trustedDomains' in ch || 'enabled' in ch) refreshHighlights();
+    if ('highlightMode' in ch || 'trustedDomains' in ch || 'enabled' in ch) refreshHighlights();
   });
 
   const cache = new Map(); // href|text -> analysis
@@ -60,6 +63,12 @@
       .chain ol { margin: 2px 0 0; padding-left: 18px; }
       .chain li { word-break: break-all; }
       .ft { padding: 4px 12px 6px; font-size: 10px; color: #888; border-top: 1px solid #eee; }
+      /* Small frames (ads): only a badge; Shift+S opens the details over the whole frame. */
+      .tip.compact { min-width: 0; border-radius: 8px; }
+      .tip.compact .hd { padding: 4px 8px; flex-wrap: wrap; gap: 2px 8px; }
+      .hint { font-size: 10px; color: #555; }
+      .tip.expanded { pointer-events: auto; overflow-y: auto; max-width: none; min-width: 0; }
+      kbd { font: 10px/1 system-ui, sans-serif; border: 1px solid #bbb; border-bottom-width: 2px; border-radius: 3px; padding: 1px 3px; background: #f6f6f6; }
     </style>
     <div class="tip" role="tooltip" aria-live="polite"></div>`;
   const tip = shadow.querySelector('.tip');
@@ -84,10 +93,20 @@
     return String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   }
 
+  let lastRender = null; // { a, extra } of the tooltip on screen, to switch between badge and details
+  let tipMode = 'full';  // 'full' | 'compact' (badge only) | 'expanded' (details filling the frame)
+
+  function levelOf(a) {
+    return a.realClose ? LEVELS.realClose : (LEVELS[a.level] || LEVELS.none);
+  }
+
   function render(a, extra) {
-    const lv = a.realClose ? LEVELS.realClose : (LEVELS[a.level] || LEVELS.none);
+    lastRender = { a, extra };
+    const lv = levelOf(a);
     tip.style.setProperty('--c', lv.c);
     tip.style.setProperty('--bg', lv.bg);
+    tip.classList.toggle('expanded', tipMode === 'expanded');
+    tip.classList.remove('compact');
     const destDomain = a.realClose ? 'Stays on this page'
       : LinkRules.destinationOf(a) || (/^javascript:/i.test(a.url) ? 'Runs code on this page' : a.url.split(':')[0] + ':');
     const reasons = a.reasons.filter((r) => r.points > 0 || ['embedded-redirect', 'shortener', 'trusted', 'real-close'].includes(r.id));
@@ -99,7 +118,17 @@
     if (settings.showTiming) {
       html += `<div class="ft">Analyzed in ${a.ms.toFixed(2)} ms · score ${a.score}${a.resolveMs != null ? ` · resolved in ${a.resolveMs} ms` : ''}</div>`;
     }
+    if (tipMode === 'expanded') html += '<div class="ft"><kbd>Esc</kbd> or <kbd>Shift</kbd>+<kbd>S</kbd> to close</div>';
     tip.innerHTML = html;
+  }
+
+  /** Badge only: the level and how to see the details. Used when the full tooltip can't fit. */
+  function renderCompact() {
+    const lv = levelOf(lastRender.a);
+    tip.classList.add('compact');
+    tip.classList.remove('expanded');
+    tip.innerHTML = `<div class="hd"><span class="badge">${lv === LEVELS.none || lv === LEVELS.realClose ? '✓' : '⚠'} ${esc(lv.label)}</span>` +
+      '<span class="hint"><kbd>Shift</kbd>+<kbd>S</kbd> details</span></div>';
   }
 
   let lastPointer = null; // where the mouse is, to pick the right line of a link that wraps
@@ -114,21 +143,25 @@
     return rects[0] || link.getBoundingClientRect();
   }
 
+  const M = 8, GAP = 8; // margin from the screen edge, gap from the link
+
   /**
-   * Place the tooltip below the link, or above it when there isn't room below.
-   * If it fits on neither side, use the side with more room and cap its height,
-   * so the tooltip is never cut off by the edge of the screen.
+   * The area actually visible on screen. visualViewport excludes scrollbars and the
+   * on-screen keyboard, follows pinch-zoom, and gives the frame's own size inside an iframe.
    */
-  function position(link) {
-    ensureHost();
-    tip.classList.add('show');
-    tip.style.maxHeight = '';
-    const M = 8, GAP = 8;
-    // clientWidth/Height exclude scrollbars, unlike innerWidth/Height
-    const vw = document.documentElement.clientWidth || window.innerWidth;
-    const vh = document.documentElement.clientHeight || window.innerHeight;
-    const r = anchorRect(link);
-    const spaceBelow = vh - r.bottom - GAP - M;
+  function viewport() {
+    const vv = window.visualViewport;
+    return vv ? { w: vv.width, h: vv.height, x: vv.offsetLeft, y: vv.offsetTop }
+      : { w: window.innerWidth, h: window.innerHeight, x: 0, y: 0 };
+  }
+
+  /**
+   * Below the link, or above it when there isn't room below. If it fits on neither
+   * side, use the side with more room and cap its height, so it is never cut off.
+   * r is relative to the visible area; v.x/v.y convert back for position: fixed.
+   */
+  function place(r, v) {
+    const spaceBelow = v.h - r.bottom - GAP - M;
     const spaceAbove = r.top - GAP - M;
     let th = tip.offsetHeight;
     let top;
@@ -138,21 +171,54 @@
       top = r.top - GAP - th;
     } else {
       const below = spaceBelow >= spaceAbove;
-      tip.style.maxHeight = Math.max(below ? spaceBelow : spaceAbove, 60) + 'px';
+      tip.style.maxHeight = Math.max(below ? spaceBelow : spaceAbove, 24) + 'px';
       th = tip.offsetHeight;
       top = below ? r.bottom + GAP : r.top - GAP - th;
     }
     // Final clamp: also covers links that are partly off-screen.
-    top = Math.min(Math.max(M, top), Math.max(M, vh - M - th));
-    const tw = tip.offsetWidth;
-    const left = Math.min(Math.max(M, r.left), Math.max(M, vw - tw - M));
-    tip.style.top = top + 'px';
-    tip.style.left = left + 'px';
+    top = Math.min(Math.max(M, top), Math.max(M, v.h - M - th));
+    const left = Math.min(Math.max(M, r.left), Math.max(M, v.w - tip.offsetWidth - M));
+    tip.style.top = (top + v.y) + 'px';
+    tip.style.left = (left + v.x) + 'px';
   }
-  window.addEventListener('resize', () => { if (currentLink) position(currentLink); }, { passive: true });
+
+  function position(link) {
+    ensureHost();
+    tip.classList.add('show');
+    tip.style.maxHeight = '';
+    tip.style.width = '';
+    const v = viewport();
+    if (tipMode === 'expanded') { // details fill the frame / screen, scrollable
+      tip.style.width = (v.w - 2 * M) + 'px';
+      tip.style.maxHeight = (v.h - 2 * M) + 'px';
+      tip.style.top = (v.y + M) + 'px';
+      tip.style.left = (v.x + M) + 'px';
+      return;
+    }
+    const a = anchorRect(link);
+    const r = { top: a.top - v.y, bottom: a.bottom - v.y, left: a.left - v.x };
+    // The full tooltip was just rendered: can it be shown completely, below or above
+    // the link? If not (typically inside a small ad frame), show only the badge.
+    const th = tip.offsetHeight;
+    const fits = tip.offsetWidth + 2 * M <= v.w &&
+      (th <= v.h - r.bottom - GAP - M || th <= r.top - GAP - M);
+    tipMode = fits ? 'full' : 'compact';
+    if (!fits) renderCompact();
+    place(r, v);
+  }
+
+  function rerender() {
+    if (!currentLink || !lastRender) return;
+    render(lastRender.a, lastRender.extra);
+    position(currentLink);
+  }
+  window.addEventListener('resize', rerender, { passive: true });
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', rerender, { passive: true });
 
   function hide() {
-    tip.classList.remove('show');
+    tip.classList.remove('show', 'compact', 'expanded');
+    if (currentLink) unmark(currentLink);
+    tipMode = 'full';
     currentLink = null;
   }
 
@@ -251,6 +317,18 @@
       if (cache.size > 2000) cache.delete(cache.keys().next().value);
     }
     // DOM checks depend on layout, so compute fresh each time
+    // A brand's unconfirmed country domain (see rules.js "country-domain") is consistent
+    // when the page you're on is the same company or the same country: drop the warning.
+    const country = a.reasons.find((r) => r.id === 'country-domain');
+    if (country && a.domain) {
+      const pageDomain = LinkRules.registrableDomain(location.hostname);
+      const suffixOf = LinkRules._internal.publicSuffixOf;
+      if (pageDomain && (suffixOf(pageDomain) === suffixOf(a.domain) || LinkRules._internal.sameOwner(pageDomain, a.domain))) {
+        const reasons = a.reasons.filter((r) => r !== country);
+        const score = reasons.reduce((s, r) => s + r.points, 0);
+        a = { ...a, reasons, score, level: LinkRules.levelFor(score) };
+      }
+    }
     const extra = domReasons(link, a);
     if (extra.length) {
       const reasons = extra.concat(a.reasons);
@@ -278,37 +356,58 @@
     if (!link.href || /^(mailto|tel|sms):/i.test(link.href)) return;
     const a = LinkRules.applyTrust(analyzeLink(link), settings.trustedDomains);
     if (a.skipped) return;
+    if (currentLink && currentLink !== link) unmark(currentLink);
     currentLink = link;
+    tipMode = 'full';
 
     const needsResolve = a.isShortener && settings.resolveShortLinks && !a.trusted;
-    const showGreen = a.realClose && (settings.showSafe || settings.highlightRisky);
+    // Real close buttons get a green tooltip when highlighting is on (or safe links are shown).
+    const showGreen = a.realClose && highlightMode() === 'hover';
     if (a.level === 'none' && !needsResolve && !settings.showSafe && !showGreen) { hide(); return; }
 
     render(a, needsResolve ? '<div class="chain">Checking where this short link leads…</div>' : '');
     position(link);
+    outline(link, a);
 
     if (needsResolve) {
       chrome.runtime.sendMessage({ type: 'resolve', url: a.url }, (res) => {
         if (chrome.runtime.lastError || currentLink !== link) return;
+        let final = a;
         if (res && res.finalUrl && res.finalUrl !== a.url && !res.blocked) {
-          const fin = LinkRules.analyze(res.finalUrl, linkText(link));
-          const reasons = a.reasons.concat(fin.reasons.map((r) => ({ ...r, id: 'res:' + r.id, text: 'Final destination: ' + r.text })));
-          const score = reasons.reduce((s, r) => s + r.points, 0);
-          const merged = LinkRules.applyTrust({ ...a, reasons, score, level: LinkRules.levelFor(score),
-            resolvedUrl: res.finalUrl, resolvedDomain: LinkRules.registrableDomain(new URL(res.finalUrl).hostname), resolveMs: res.ms },
-          settings.trustedDomains);
-          render(merged, chainHtml(res));
+          final = resolvedAnalysis(link, a, res);
         } else if (res && res.blocked) {
           // Say why the warning level went up, not just turn the tooltip red.
           const reasons = [{ id: 'resolve-blocked', points: 4, text: 'This short link tried to send you to a private network address (such as your router or company network).' }].concat(a.reasons);
           const score = a.score + 4;
-          render({ ...a, reasons, score, level: LinkRules.levelFor(score) }, chainHtml(res));
-        } else {
-          render(a, chainHtml(res));
+          final = { ...a, reasons, score, level: LinkRules.levelFor(score) };
         }
+        render(final, chainHtml(res));
         position(link);
+        outline(link, final); // the outline always matches what the tooltip says
       });
     }
+  }
+
+  /** Combine a short link's own analysis with its resolved destination. */
+  function resolvedAnalysis(link, a, res) {
+    const resolvedDomain = LinkRules.registrableDomain(new URL(res.finalUrl).hostname);
+    // Link text that names a domain in the redirect path (e.g. "bit.ly link to UIC")
+    // describes the short link itself, so it isn't compared with the destination.
+    const chain = (res.chain || []).map((u) => { try { return LinkRules.registrableDomain(new URL(u).hostname); } catch (e) { return ''; } });
+    let text = linkText(link);
+    const shown = LinkRules._internal.domainFromText(text);
+    if (shown && chain.includes(LinkRules.registrableDomain(shown))) text = '';
+    const fin = LinkRules.analyze(res.finalUrl, text);
+    // Clean destination: the short link fully resolved and the destination has no
+    // warning signs, so being "shortened" is no longer a reason for caution.
+    const clean = fin.score === 0 && !res.truncated && !res.timedOut && !res.error;
+    const own = clean
+      ? a.reasons.map((r) => (r.id === 'shortener' ? { ...r, points: 0, text: `Short link to ${resolvedDomain}. The destination has no warning signs.` } : r))
+      : a.reasons;
+    const reasons = own.concat(fin.reasons.map((r) => ({ ...r, id: 'res:' + r.id, text: 'Final destination: ' + r.text })));
+    const score = reasons.reduce((s, r) => s + r.points, 0);
+    return LinkRules.applyTrust({ ...a, reasons, score, level: LinkRules.levelFor(score),
+      resolvedUrl: res.finalUrl, resolvedDomain, resolveMs: res.ms }, settings.trustedDomains);
   }
 
   // ------------------------------------------------------------ events (delegated: zero per-link cost on big pages)
@@ -329,7 +428,8 @@
     if (!link) return;
     if (e.relatedTarget && link.contains(e.relatedTarget)) return;
     clearTimeout(hoverTimer);
-    if (link === currentLink) hide();
+    // Expanded details stay open while the mouse moves into them; Esc closes.
+    if (link === currentLink && tipMode !== 'expanded') hide();
   }, true);
 
   // Keyboard users: show on focus
@@ -338,32 +438,52 @@
     if (link) settingsReady.then(() => show(link));
   }, true);
   document.addEventListener('focusout', (e) => {
-    if (linkFrom(e.target) === currentLink) hide();
+    if (linkFrom(e.target) === currentLink && tipMode !== 'expanded') hide();
   }, true);
 
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); }, true);
-  window.addEventListener('scroll', () => { if (currentLink) hide(); }, { passive: true, capture: true });
+  function isTyping(t) {
+    return t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+  }
 
-  // ------------------------------------------------------------ optional: highlight risky links without hovering
-  // Off by default. Links are only analyzed when they scroll near the screen
-  // (IntersectionObserver), so a page with 5,000 links stays cheap. The outline
-  // is set through element.style, which works even on pages whose CSP blocks
-  // injected <style> tags. The page's own outline is saved and restored.
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { hide(); return; }
+    // Shift+S: open / close the full details (mainly for the badge in small ad frames).
+    if ((e.key === 'S' || e.key === 's') && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey &&
+        currentLink && lastRender && tip.classList.contains('show') && !isTyping(e.target)) {
+      e.preventDefault();
+      e.stopPropagation();
+      tipMode = tipMode === 'expanded' ? 'full' : 'expanded';
+      rerender();
+    }
+  }, true);
+  // Clicking outside the expanded details closes them.
+  document.addEventListener('mousedown', (e) => {
+    if (tipMode === 'expanded' && !e.composedPath().includes(hostEl)) hide();
+  }, true);
+  window.addEventListener('scroll', () => { if (currentLink && tipMode !== 'expanded') hide(); }, { passive: true, capture: true });
+
+  // ------------------------------------------------------------ highlighting
+  // "On hover" (default): the link under the pointer gets an outline in the colour of
+  // its tooltip, taken from the tooltip's own final result (after unshortening too),
+  // so the outline and the tooltip always agree. Removed when the pointer leaves.
+  // "Off": no outlines. The outline is set through element.style, which works even on
+  // pages whose CSP blocks injected <style> tags; the page's own outline is restored.
   const HL = {
     danger:     { outline: '2px solid #a50e0e', bg: 'rgba(217, 48, 37, 0.12)' },
     suspicious: { outline: '2px dashed #d93025', bg: '' },
+    caution:    { outline: '2px dotted #b06000', bg: '' },
     realClose:  { outline: '2px solid #1e8e3e', bg: 'rgba(30, 142, 62, 0.12)' },
   };
-  const LINK_SELECTOR = 'a[href], area[href]';
   const marked = new Map(); // link -> its original inline outline/background
-  let io = null;
-  let mo = null;
 
-  function markLink(link) {
-    if (!link.isConnected || !link.href || /^(mailto|tel|sms):/i.test(link.href)) return;
-    const a = LinkRules.applyTrust(analyzeLink(link), settings.trustedDomains);
+  /** Outline a hovered link to match its tooltip (or remove a stale outline). */
+  function outline(link, a) {
+    if (!settings.enabled || highlightMode() === 'off') { unmark(link); return; }
     const style = a.realClose ? HL.realClose : HL[a.level];
-    if (!style) return;
+    if (style) applyOutline(link, style); else unmark(link);
+  }
+
+  function applyOutline(link, style) {
     if (!marked.has(link)) {
       marked.set(link, {
         outline: link.style.getPropertyValue('outline'), outlinePri: link.style.getPropertyPriority('outline'),
@@ -373,7 +493,9 @@
     }
     link.style.setProperty('outline', style.outline, 'important');
     link.style.setProperty('outline-offset', '1px');
+    const saved = marked.get(link);
     if (style.bg) link.style.setProperty('background-color', style.bg, 'important');
+    else link.style.setProperty('background-color', saved.bg, saved.bgPri); // e.g. danger -> suspicious
   }
 
   function unmark(link) {
@@ -389,41 +511,9 @@
     for (const link of [...marked.keys()]) unmark(link);
   }
 
-  function observeLinks(root) {
-    if (root.matches && root.matches(LINK_SELECTOR)) io.observe(root);
-    if (root.querySelectorAll) root.querySelectorAll(LINK_SELECTOR).forEach((l) => io.observe(l));
-  }
-
-  function startHighlight() {
-    if (io) return;
-    io = new IntersectionObserver((entries) => {
-      for (const e of entries) {
-        if (!e.isIntersecting) continue;
-        io.unobserve(e.target);
-        markLink(e.target);
-      }
-    }, { rootMargin: '300px' });
-    observeLinks(document);
-    mo = new MutationObserver((muts) => {
-      for (const m of muts) {
-        if (m.type === 'attributes') { unmark(m.target); io.observe(m.target); continue; } // href changed: check again
-        for (const n of m.addedNodes) if (n.nodeType === 1) observeLinks(n);
-      }
-    });
-    mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
-  }
-
-  function stopHighlight() {
-    if (io) io.disconnect();
-    if (mo) mo.disconnect();
-    io = mo = null;
-    unmarkAll();
-  }
-
+  /** Settings or rules changed: redo the outline of the link being hovered, if any. */
   function refreshHighlights() {
-    stopHighlight();
-    if (settings.enabled && settings.highlightRisky) startHighlight();
+    unmarkAll();
+    if (currentLink && lastRender) outline(currentLink, lastRender.a);
   }
-
-  settingsReady.then(refreshHighlights);
 })();
