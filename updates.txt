@@ -358,7 +358,7 @@ Testing
 
 
 Step 15 - Clickable badge in small frames; disappears right after unhover
-Date: 2026-11-29   Commit: (committed separately by the user)
+Date: 2026-11-29   Commit: 801e6a2
 
 What changed (content.js)
 - Shift+S was removed. The badge in small frames now reads "⚠ Likely dangerous · Click for
@@ -379,3 +379,51 @@ Testing
 - 17 simulated-browser checks pass: leaving in every direction hides it right away, the path to
   the badge keeps it, clicking opens details, 4 repeated hovers, leaving the frame.
 - Earlier same-site and timing checks and 34 unit tests still pass.
+
+
+Step 16 - Public Suffix List for site names, updatable through rule updates
+Date: 2026-11-30   Commit: "Use the Public Suffix List" (see git log)
+
+Why
+- Site names came from a small hand-written list of two-part endings (MULTI_PART_SUFFIXES) that
+  only checked the last two parts of an address: shop.example.com.co was read as the site
+  "com.co", three-part endings couldn't be added, and every free host had to be listed twice.
+
+What changed
+- rules/build_psl.js (new): downloads the Public Suffix List from publicsuffix.org (the list
+  browsers use) and writes src/psl.js (new, bundled): 10,512 rules, 169 KB, ICANN and private
+  sections, international rules in punycode.
+- rules.js: registrableDomain / publicSuffixOf follow the PSL algorithm (longest match,
+  wildcards like *.kawasaki.jp, exceptions like !city.kawasaki.jp). MULTI_PART_SUFFIXES removed;
+  a small fallback list is used only if psl.js can't load.
+  - FREE_HOSTING entries also count as endings, so each free host is listed once.
+  - A subdomain rented on a brand's platform is not the brand (alice.github.io isn't GitHub,
+    bucket.s3.amazonaws.com isn't Amazon): brand domains must match exactly.
+  - Company-run look-alikes of country endings (com.de, com.co) aren't country endings, so
+    amazon.com.de stays flagged.
+  - An address that is itself a company-run ending (path-based hosting like
+    s3.amazonaws.com/anyone/page.html) gets the free-hosting warning.
+  - storage.googleapis.com and firebasestorage.googleapis.com added to FREE_HOSTING (anyone can
+    upload there; the PSL alone would have made them look clean).
+- Rule updates: rules-update.json can carry a "psl" block that replaces the bundled list
+  (validated: rejected if incomplete, missing com/net/org/co.uk/github.io, or invalid);
+  "Use built-in only" restores the bundled copy. build_rules_update.js includes the PSL by
+  default (--no-psl to leave it out, --no-feed for no OpenPhish hosts). rules-update.json now
+  includes it; its 273 reported phishing hosts are unchanged.
+- psl.js is loaded before rules.js on pages (manifest), in the popup and in the background.
+- Popup status line shows the list in use: "Site endings: Public Suffix List of 2026-11-30
+  (built in)" or "(from the update)".
+- README: Public Suffix List section, publishing commands, updated limitations.
+
+Results compared with the previous engine
+- No difference on 232,989 dictionary domains, benign.txt or synthetic_malicious.txt.
+- fonts.googleapis.com / maps.googleapis.com: Suspicious -> no warning (old false alarm).
+- storage.googleapis.com, firebasestorage.googleapis.com, s3.amazonaws.com/... pages:
+  Suspicious -> Likely dangerous.
+- Cost: about 3.6 ms per page/frame to load; about 0.13 ms per link (was about 0.09 ms).
+
+Testing
+- 41 unit tests pass (7 new: PSL site names, rented subdomains, com.de, Google hosting,
+  update replaces/reset restores the list, broken lists rejected, published file valid).
+- 10 new simulated-browser checks pass (pages, popup status, background storing the list);
+  earlier same-site, badge and timing checks still pass.

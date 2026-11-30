@@ -32,24 +32,26 @@
     'quest', 'support', 'live', 'online', 'site', 'shop', 'vip', 'cyou', 'monster', 'fit',
   ]);
 
-  const MULTI_PART_SUFFIXES = new Set([
+  // Used only if the bundled Public Suffix List (psl.js) isn't loaded: the most common
+  // two-part country endings. Normally the full PSL below is used instead.
+  const FALLBACK_SUFFIXES = [
     'co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'ltd.uk', 'me.uk', 'com.au', 'net.au', 'org.au',
     'edu.au', 'gov.au', 'co.jp', 'ne.jp', 'or.jp', 'co.in', 'gov.in', 'com.br', 'com.cn',
     'co.nz', 'co.za', 'com.mx', 'com.tr', 'com.sg', 'com.hk', 'co.kr', 'com.tw', 'com.ar',
     'com.my', 'co.id', 'co.il', 'com.ph', 'co.th', 'com.vn', 'com.pk', 'com.ng', 'co.ke',
     'com.eg', 'com.sa', 'com.pe', 'com.ua', 'co.at',
-    'github.io', 'herokuapp.com', 'vercel.app', 'netlify.app', 'pages.dev', 'web.app',
-    'firebaseapp.com', 'blogspot.com', 'azurewebsites.net', 'appspot.com', 'workers.dev',
-    'glitch.me', 'repl.co', 'weebly.com', 'wixsite.com', '000webhostapp.com', 'ngrok.io',
-    'ngrok-free.app', 'r2.dev', 'onrender.com', 'duckdns.org', 'craftum.io', 'pinata.cloud', 'dweb.link',
-  ]);
+  ];
 
   // Free hosting platforms: anyone can create a subdomain, frequently abused.
+  // Each also counts as a public suffix (alice.github.io and bob.github.io are different
+  // sites), even if the Public Suffix List doesn't have it.
   const FREE_HOSTING = new Set([
     'github.io', 'herokuapp.com', 'vercel.app', 'netlify.app', 'pages.dev', 'web.app',
     'firebaseapp.com', 'blogspot.com', 'azurewebsites.net', 'appspot.com', 'workers.dev',
     'glitch.me', 'repl.co', 'weebly.com', 'wixsite.com', '000webhostapp.com', 'ngrok.io',
     'ngrok-free.app', 'r2.dev', 'onrender.com', 'duckdns.org', 'craftum.io', 'pinata.cloud', 'dweb.link',
+    // Google file hosting anyone can upload to (path-based: storage.googleapis.com/anyone/page.html)
+    'storage.googleapis.com', 'firebasestorage.googleapis.com',
   ]);
 
   // brand keyword -> official registrable domains
@@ -133,22 +135,101 @@
     return isIPv4(host) || host.startsWith('[');
   }
 
-  /** Approximate registrable domain ("eTLD+1") without a full public suffix list. */
+  // ---------------------------------------------------------------- public suffixes (sites)
+  //
+  // What one "site" is comes from the Public Suffix List (PSL, https://publicsuffix.org/),
+  // the list browsers use: "paypal.co.uk", "shop.com.co" and "alice.github.io" are each
+  // one site. The PSL is bundled as psl.js (rules/build_psl.js) and can be replaced by a
+  // newer copy from a rule update (setSuffixList).
+
+  // Suffix tables: rule -> 'icann' (real registries) or 'private' (a company that lets
+  // anyone take a subdomain, e.g. github.io).
+  let SUFFIX = { rules: new Map(), wildcards: new Map(), exceptions: new Set(), version: '' };
+
+  function buildSuffixTables(psl) {
+    const t = { rules: new Map(), wildcards: new Map(), exceptions: new Set(), version: (psl && psl.version) || '' };
+    if (psl && psl.icann) {
+      for (const section of ['icann', 'private']) {
+        const s = psl[section] || {};
+        (s.rules || []).forEach((r) => t.rules.set(r, section));
+        (s.wildcards || []).forEach((r) => t.wildcards.set(r, section));
+        (s.exceptions || []).forEach((r) => t.exceptions.add(r));
+      }
+    } else {
+      FALLBACK_SUFFIXES.forEach((r) => t.rules.set(r, 'icann'));
+    }
+    FREE_HOSTING.forEach((r) => { if (!t.rules.has(r)) t.rules.set(r, 'private'); });
+    return t;
+  }
+
+  /**
+   * The public suffix of a hostname, by the PSL algorithm: the longest matching rule wins,
+   * "*.x" matches any one label under x, "!y" cancels a wildcard for y, and an unknown
+   * ending counts as a one-label suffix. Returns { suffix, section }.
+   * icannOnly ignores company-run (private) rules: the registry's ending only.
+   */
+  function suffixInfo(host, icannOnly) {
+    const labels = host.split('.');
+    const ok = (section) => !icannOnly || section === 'icann';
+    for (let i = 0; i < labels.length; i++) { // longest candidate first
+      const cand = labels.slice(i).join('.');
+      if (SUFFIX.exceptions.has(cand)) return { suffix: labels.slice(i + 1).join('.'), section: 'icann' };
+      if (SUFFIX.rules.has(cand) && ok(SUFFIX.rules.get(cand))) return { suffix: cand, section: SUFFIX.rules.get(cand) };
+      const parent = labels.slice(i + 1).join('.');
+      if (parent && SUFFIX.wildcards.has(parent) && ok(SUFFIX.wildcards.get(parent))) return { suffix: cand, section: SUFFIX.wildcards.get(parent) };
+    }
+    return { suffix: labels[labels.length - 1], section: 'icann' };
+  }
+
+  /**
+   * A hostname that is itself a company-run public ending (storage.googleapis.com,
+   * s3.amazonaws.com): a shared platform where anyone publishes under a path
+   * (storage.googleapis.com/anyone/page.html). Returns the ending, or null.
+   */
+  function sharedPlatformHost(host) {
+    const info = suffixInfo(host);
+    return info.suffix === host && info.section === 'private' && host.includes('.') ? host : null;
+  }
+
+  /** The site name to check for brand names: the label before the ending ("paypal" in paypal.co.uk).
+   *  For a shared platform host, the label before the registry's ending ("googleapis"). */
+  function siteLabel(domain) {
+    let suffix = publicSuffixOf(domain);
+    if (suffix === domain) suffix = suffixInfo(domain, true).suffix;
+    if (suffix === domain) return domain;
+    const rest = domain.slice(0, domain.length - suffix.length - 1);
+    return rest.slice(rest.lastIndexOf('.') + 1);
+  }
+
+  /** The site a hostname belongs to ("eTLD+1"): login.paypal.co.uk -> paypal.co.uk. */
   function registrableDomain(host) {
     if (!host) return '';
     host = host.toLowerCase().replace(/\.$/, '');
     if (isIPHost(host)) return host;
+    const { suffix } = suffixInfo(host);
+    if (host === suffix) return host; // the hostname is itself a public suffix (e.g. "github.io")
     const labels = host.split('.');
-    if (labels.length <= 2) return host;
-    const lastTwo = labels.slice(-2).join('.');
-    if (MULTI_PART_SUFFIXES.has(lastTwo)) return labels.slice(-3).join('.');
-    return lastTwo;
+    return labels.slice(labels.length - suffix.split('.').length - 1).join('.');
   }
 
+  /** The public ending of a domain: paypal.co.uk -> co.uk, alice.github.io -> github.io. */
   function publicSuffixOf(domain) {
-    const labels = domain.split('.');
-    const lastTwo = labels.slice(-2).join('.');
-    return labels.length >= 3 && MULTI_PART_SUFFIXES.has(lastTwo) ? lastTwo : labels[labels.length - 1];
+    return suffixInfo(domain).suffix;
+  }
+
+  /** True when the ending belongs to a real registry (ICANN), not a company's free subdomains. */
+  function isIcannSuffix(suffix) {
+    const info = suffixInfo('x.' + suffix);
+    return info.suffix === suffix && info.section === 'icann';
+  }
+
+  /** The bundled PSL: a global in the browser (psl.js loaded first), a module in Node. */
+  function bundledPsl() {
+    if (root.LinkDecipherPSL) return root.LinkDecipherPSL;
+    if (typeof require === 'function') {
+      try { return require('./psl.js'); } catch (e) { /* not available: fallback list */ }
+    }
+    return null;
   }
 
   function levenshtein(a, b) {
@@ -176,20 +257,26 @@
       .replace(/4/g, 'a').replace(/5/g, 's').replace(/7/g, 't').replace(/\$/g, 's');
   }
 
-  /** True for a real country ending: "de", "uk", or "co.jp" / "com.au" style. */
+  /**
+   * True for a real country ending: "de", "uk", or "co.jp" / "com.au" style, run by the
+   * country's registry. Company-run look-alikes such as "com.de" (anyone can rent
+   * amazon.com.de) don't count.
+   */
   function isCountrySuffix(suffix) {
     if (COUNTRY_CODES.has(suffix)) return true;
     const p = suffix.split('.');
-    return p.length === 2 && (p[0] === 'co' || p[0] === 'com') && COUNTRY_CODES.has(p[1]);
+    return p.length === 2 && (p[0] === 'co' || p[0] === 'com') && COUNTRY_CODES.has(p[1]) && isIcannSuffix(suffix);
   }
 
   /**
-   * Official if the domain is one of the brand's listed domains, or the brand's exact
-   * name directly followed by a country ending (amazon.de, amazon.co.jp). Anything in
-   * between (amazon-login.de, amazon.secure.de, amazon.com.evil.fr) is not official.
+   * Official if the domain (a site, from registrableDomain) is one of the brand's listed
+   * domains, or the brand's exact name directly followed by a country ending (amazon.de,
+   * amazon.co.jp). Anything in between (amazon-login.de, amazon.secure.de) is not official.
+   * Subdomains people rent on a brand's platform (alice.github.io, bucket.s3.amazonaws.com)
+   * are sites of their own under the PSL, so they don't count as the brand.
    */
   function isOfficial(brand, domain) {
-    if (BRANDS[brand].some((d) => domain === d || domain.endsWith('.' + d))) return true;
+    if (BRANDS[brand].includes(domain)) return true;
     const suffix = publicSuffixOf(domain);
     if (!isCountrySuffix(suffix)) return false;
     const label = domain.slice(0, domain.length - suffix.length - 1);
@@ -203,7 +290,7 @@
    */
   function unconfirmedCountryBrand(domain) {
     return Object.keys(BRANDS).find((b) =>
-      !BRANDS[b].some((d) => domain === d || domain.endsWith('.' + d)) && isOfficial(b, domain)) || null;
+      !BRANDS[b].includes(domain) && isOfficial(b, domain)) || null;
   }
 
   /** Two domains belong to the same company (amazon.com / amazon.de, twitter.com / x.com). */
@@ -401,7 +488,7 @@
     const domain = registrableDomain(host);
     const labels = host.split('.');
     const tld = labels[labels.length - 1];
-    const domainLabel = isIPHost(host) ? host : domain.slice(0, domain.length - publicSuffixOf(domain).length - 1);
+    const domainLabel = isIPHost(host) ? host : siteLabel(domain);
     const pathAndQuery = (url.pathname + url.search).toLowerCase();
     const hasCredentialWords = CREDENTIAL_WORDS.some((w) => (host + pathAndQuery).includes(w));
 
@@ -476,7 +563,10 @@
     // 5. Free hosting platforms (anyone can publish a page). The platform's own root
     //    domain counts too, for path-based gateways like ipfs.io/ipfs/...
     const suffix = publicSuffixOf(domain);
-    const freeHost = FREE_HOSTING.has(suffix) ? suffix : FREE_HOSTING.has(host) ? host : null;
+    let freeHost = null;
+    for (const f of FREE_HOSTING) if (host === f || host.endsWith('.' + f)) { freeHost = f; break; }
+    // Path-based shared hosting (storage.googleapis.com/anyone/...), from the PSL's private section.
+    if (!freeHost) freeHost = sharedPlatformHost(host);
     if (freeHost) {
       add('free-hosting', 3, `Hosted on ${freeHost}, a free service where anyone can publish a page. Don't enter passwords unless you know who runs it.`);
     }
@@ -597,14 +687,41 @@
     word: /^[a-z0-9-]{3,30}$/,
     brand: /^[a-z0-9]{4,30}$/,
     version: /^[\w.-]{1,40}$/,
+    suffix: /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?)*$/,
   };
+  // A Public Suffix List in a rule update replaces the bundled one, so it must look complete.
+  const PSL_LIMITS = { max: 40000, minIcannRules: 1000, mustHave: ['com', 'net', 'org', 'co.uk', 'github.io'] };
 
   // Snapshot of the built-in lists, so every update starts from the same base.
   const BUILTIN = {
     shorteners: [...SHORTENERS], suspiciousTlds: [...SUSPICIOUS_TLDS], freeHosting: [...FREE_HOSTING],
-    multiPart: [...MULTI_PART_SUFFIXES], notLookalikes: [...NOT_LOOKALIKES], credentialWords: CREDENTIAL_WORDS.slice(),
+    notLookalikes: [...NOT_LOOKALIKES], credentialWords: CREDENTIAL_WORDS.slice(),
     brands: JSON.parse(JSON.stringify(BRANDS)),
+    psl: bundledPsl(),
   };
+  SUFFIX = buildSuffixTables(BUILTIN.psl);
+
+  /** Check a Public Suffix List from a rule update. Returns the cleaned copy or throws. */
+  function cleanPsl(p) {
+    if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error('"psl" must be an object');
+    const out = { version: typeof p.version === 'string' && RX.version.test(p.version) ? p.version : '' };
+    let total = 0;
+    for (const section of ['icann', 'private']) {
+      const s = p[section] || {};
+      if (typeof s !== 'object' || Array.isArray(s)) throw new Error(`"psl.${section}" must be an object`);
+      out[section] = {};
+      for (const group of ['rules', 'wildcards', 'exceptions']) {
+        out[section][group] = cleanList(s[group], RX.suffix, PSL_LIMITS.max);
+        total += out[section][group].length;
+      }
+    }
+    if (total > PSL_LIMITS.max) throw new Error(`the suffix list has more than ${PSL_LIMITS.max} rules`);
+    if (out.icann.rules.length < PSL_LIMITS.minIcannRules) throw new Error('the suffix list looks incomplete');
+    const all = new Set([...out.icann.rules, ...out.private.rules]);
+    const missing = PSL_LIMITS.mustHave.find((x) => !all.has(x));
+    if (missing) throw new Error(`the suffix list is missing "${missing}"`);
+    return out;
+  }
 
   function cleanList(v, rx, max) {
     if (v === undefined) return [];
@@ -660,12 +777,14 @@
           knownPhishing: cleanList(add.knownPhishing, RX.domain, UPDATE_LIMITS.knownPhishing).filter((h) => {
             const d = registrableDomain(h);
             return !FREE_HOSTING.has(h) && !BUILTIN.freeHosting.includes(d) &&
-              !Object.values(BUILTIN.brands).some((list) => list.some((o) => d === o || d.endsWith('.' + o)));
+              !Object.values(BUILTIN.brands).some((list) => list.includes(d));
           }),
         },
       };
+      if (data.psl !== undefined) clean.psl = cleanPsl(data.psl);
       const counts = {};
       for (const [k, v] of Object.entries(clean.add)) counts[k] = Array.isArray(v) ? v.length : Object.keys(v).length;
+      counts.suffixes = clean.psl ? Object.values(clean.psl).reduce((n, s) => n + (typeof s === 'object' ? s.rules.length + s.wildcards.length + s.exceptions.length : 0), 0) : 0;
       return { ok: true, clean, counts };
     } catch (e) {
       return { ok: false, error: e.message };
@@ -679,12 +798,12 @@
     refill(SHORTENERS, BUILTIN.shorteners);
     refill(SUSPICIOUS_TLDS, BUILTIN.suspiciousTlds);
     refill(FREE_HOSTING, BUILTIN.freeHosting);
-    refill(MULTI_PART_SUFFIXES, BUILTIN.multiPart);
     refill(NOT_LOOKALIKES, BUILTIN.notLookalikes);
     CREDENTIAL_WORDS.length = 0; CREDENTIAL_WORDS.push(...BUILTIN.credentialWords);
     for (const k of Object.keys(BRANDS)) delete BRANDS[k];
     Object.assign(BRANDS, JSON.parse(JSON.stringify(BUILTIN.brands)));
     KNOWN_PHISHING.clear();
+    SUFFIX = buildSuffixTables(BUILTIN.psl);
   }
 
   /** Apply a rule update (validated first). Always starts from the built-in lists. */
@@ -696,11 +815,18 @@
     for (const [k, domains] of Object.entries(add.brands)) BRANDS[k] = [...new Set((BRANDS[k] || []).concat(domains))];
     add.shorteners.forEach((x) => SHORTENERS.add(x));
     add.suspiciousTlds.forEach((x) => SUSPICIOUS_TLDS.add(x));
-    add.freeHosting.forEach((x) => { FREE_HOSTING.add(x); MULTI_PART_SUFFIXES.add(x); });
+    add.freeHosting.forEach((x) => FREE_HOSTING.add(x));
     add.notLookalikes.forEach((x) => NOT_LOOKALIKES.add(x));
     add.credentialWords.forEach((x) => { if (!CREDENTIAL_WORDS.includes(x)) CREDENTIAL_WORDS.push(x); });
     add.knownPhishing.forEach((x) => KNOWN_PHISHING.add(x));
+    // A newer Public Suffix List from the update replaces the bundled one.
+    SUFFIX = buildSuffixTables(v.clean.psl || BUILTIN.psl);
     return v;
+  }
+
+  /** Version and size of the suffix list in use, for the popup. */
+  function suffixListInfo() {
+    return { version: SUFFIX.version || '', rules: SUFFIX.rules.size + SUFFIX.wildcards.size + SUFFIX.exceptions.size, bundled: !!BUILTIN.psl };
   }
 
   // ---------------------------------------------------------------- user trust list
@@ -759,7 +885,7 @@
     return false;
   }
 
-  const api = { analyze, registrableDomain, isPrivateTarget, levelFor, validateRuleUpdate, applyRuleUpdate, resetRuleUpdate, applyTrust, isTrusted, normalizeTrusted, destinationOf, SHORTENERS, _internal: { levenshtein, normalizeHomoglyphs, domainFromText, punycodeDecode, isDeceptiveLabel, isOfficial, sameOwner, unconfirmedCountryBrand, publicSuffixOf } };
+  const api = { analyze, registrableDomain, isPrivateTarget, levelFor, validateRuleUpdate, applyRuleUpdate, resetRuleUpdate, applyTrust, isTrusted, normalizeTrusted, destinationOf, SHORTENERS, suffixListInfo, _internal: { levenshtein, normalizeHomoglyphs, domainFromText, punycodeDecode, isDeceptiveLabel, isOfficial, sameOwner, unconfirmedCountryBrand, publicSuffixOf, isIcannSuffix } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.LinkRules = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

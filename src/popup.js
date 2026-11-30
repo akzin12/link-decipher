@@ -112,6 +112,11 @@ function renderRuleStatus(update, status, message) {
   let text = update
     ? `Rules version ${update.version}${update.published ? ` (published ${update.published})` : ''}: +${update.counts.brands} brands, +${update.counts.knownPhishing} reported phishing sites. Downloaded ${ago(update.fetchedAt)}.`
     : 'Using built-in rules.';
+  // Which list of site endings (Public Suffix List) is in use: bundled, or from the update.
+  const psl = LinkRules.suffixListInfo();
+  text += psl.bundled
+    ? ` Site endings: Public Suffix List of ${psl.version || 'unknown date'}${update && update.counts.suffixes ? ' (from the update)' : ' (built in)'}.`
+    : ' Site endings: small built-in list (Public Suffix List not loaded).';
   if (message) {
     text = message + ' ' + text;
   } else if (status && !status.ok) {

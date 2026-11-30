@@ -188,3 +188,65 @@ test('free hosting adds up with other signs', () => {
   assert.strictEqual(R.analyze('https://login-portal.github.io/verify').score, 5);      // + login words
   assert.strictEqual(lvl('https://microsoft-docs-share.netlify.app/'), 'danger');    // + brand name
 });
+
+// ---- Public Suffix List (what one "site" is)
+test('site names follow the Public Suffix List', () => {
+  const cases = {
+    'login.paypal.co.uk': 'paypal.co.uk', 'shop.example.com.co': 'example.com.co', 'alice.github.io': 'alice.github.io',
+    'github.io': 'github.io', 'bucket.s3.amazonaws.com': 'bucket.s3.amazonaws.com', 'a.b.foo.bar.ck': 'foo.bar.ck',
+    'www.ck': 'www.ck', 'city.kawasaki.jp': 'city.kawasaki.jp', 'x.y.kawasaki.jp': 'x.y.kawasaki.jp', 'www.example.com': 'example.com',
+  };
+  for (const [host, site] of Object.entries(cases)) assert.strictEqual(R.registrableDomain(host), site, host);
+  assert.ok(R.suffixListInfo().bundled && R.suffixListInfo().rules > 5000);
+});
+test('a subdomain rented on a brand\'s platform is not the brand', () => {
+  assert.ok(!R._internal.isOfficial('github', 'alice.github.io'));
+  assert.ok(!R._internal.isOfficial('amazon', 'bucket.s3.amazonaws.com'));
+  assert.ok(R._internal.isOfficial('github', 'github.com'));
+});
+test('company-run endings are not country endings', () => {
+  assert.ok(has('https://amazon.com.de/', 'brand-in-host'));   // com.de: anyone can rent amazon.com.de
+  assert.ok(has('https://paypal.com.co/', 'brand-in-host'));
+  assert.ok(has('https://www.amazon.co.jp/', 'country-domain')); // co.jp: the registry's ending
+});
+test('Google file hosting is free hosting; real Google APIs are not flagged', () => {
+  assert.strictEqual(lvl('https://storage.googleapis.com/evil/login.html'), 'danger');
+  assert.ok(has('https://firebasestorage.googleapis.com/v0/b/x/o/page.html', 'free-hosting'));
+  assert.strictEqual(lvl('https://fonts.googleapis.com/css2?family=Inter'), 'none');
+  assert.strictEqual(lvl('https://maps.googleapis.com/maps/api/js'), 'none');
+});
+
+// ---- updating the Public Suffix List with a rule update
+const BUNDLED_PSL = require('../src/psl.js');
+const withExtraSuffix = () => {
+  const p = JSON.parse(JSON.stringify(BUNDLED_PSL));
+  p.version = '2099-01-01';
+  p.private.rules.push('new-host.example');
+  return p;
+};
+test('rule update: a newer suffix list replaces the bundled one, reset restores it', () => {
+  assert.strictEqual(R.registrableDomain('a.b.new-host.example'), 'new-host.example');
+  const v = R.applyRuleUpdate({ format: 1, version: 'psl-test', psl: withExtraSuffix() });
+  assert.ok(v.ok, v.error);
+  assert.ok(v.counts.suffixes > 5000);
+  assert.strictEqual(R.registrableDomain('a.b.new-host.example'), 'b.new-host.example');
+  assert.strictEqual(R.suffixListInfo().version, '2099-01-01');
+  R.resetRuleUpdate();
+  assert.strictEqual(R.registrableDomain('a.b.new-host.example'), 'new-host.example');
+  assert.strictEqual(R.suffixListInfo().version, BUNDLED_PSL.version);
+});
+test('rule update: incomplete or broken suffix lists are rejected', () => {
+  const tiny = { icann: { rules: ['com', 'net', 'org', 'co.uk'] }, private: { rules: ['github.io'] } };
+  const noCom = withExtraSuffix(); noCom.icann.rules = noCom.icann.rules.filter((r) => r !== 'com');
+  const bad = withExtraSuffix(); bad.private.rules.push('not a suffix!');
+  for (const psl of [tiny, noCom, bad, 'oops', []]) {
+    const v = R.applyRuleUpdate({ format: 1, version: 'psl-bad', psl });
+    assert.strictEqual(v.ok, false, JSON.stringify(psl).slice(0, 40));
+  }
+  assert.strictEqual(R.registrableDomain('login.paypal.co.uk'), 'paypal.co.uk'); // still the bundled list
+});
+test('published rules file carries a valid suffix list', () => {
+  const f = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '../rules/rules-update.json'), 'utf8'));
+  const v = R.validateRuleUpdate(f);
+  assert.ok(v.ok && v.counts.suffixes > 5000);
+});

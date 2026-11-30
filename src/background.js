@@ -13,7 +13,7 @@
  * observe each hop with chrome.webRequest.onBeforeRedirect, aborting the
  * request as soon as a hop is unsafe or the hop limit is reached.
  */
-importScripts('rules.js');
+importScripts('psl.js', 'rules.js'); // psl.js first: the Public Suffix List rules.js uses
 
 const MAX_HOPS = 5;
 const TIMEOUT_MS = 4000;
