@@ -8,13 +8,12 @@ chrome.storage.sync.get(TOGGLES, (s) => {
   }
 });
 
-// Highlight mode: "hover" (default) or "off". (Older versions' "always" counts as "hover".)
+// "Highlight links on hover" checkbox, saved as highlightMode "hover" (checked, default) or "off".
+// (Older versions' "always" counts as "hover".)
 chrome.storage.sync.get({ highlightMode: 'hover' }, (s) => {
-  const mode = s.highlightMode === 'off' ? 'off' : 'hover';
-  for (const el of document.querySelectorAll('input[name="highlightMode"]')) {
-    el.checked = el.value === mode;
-    el.addEventListener('change', () => { if (el.checked) chrome.storage.sync.set({ highlightMode: el.value }); });
-  }
+  const el = document.getElementById('highlightOnHover');
+  el.checked = s.highlightMode !== 'off';
+  el.addEventListener('change', () => chrome.storage.sync.set({ highlightMode: el.checked ? 'hover' : 'off' }));
 });
 
 const LABELS = { none: 'No warning signs', caution: 'Caution', suspicious: 'Suspicious link', danger: 'Likely dangerous' };

@@ -29,10 +29,6 @@
   .status.err { color: #a50e0e; }
   .status.ok { color: #1e8e3e; }
   button.link { background: none; color: #1a3c6e; text-decoration: underline; padding: 5px 4px; }
-  fieldset.mode { border: 1px solid #e3e3e3; border-radius: 8px; margin: 10px 0; padding: 2px 10px 0; }
-  fieldset.mode legend { font-size: 12px; color: #555; padding: 0 4px; }
-  fieldset.mode label { margin: 6px 0; }
-  input[type=radio] { margin-top: 2px; }
   footer { padding: 6px 14px 10px; font-size: 10px; color: #888; border-top: 1px solid #eee; }
 </style>
 </head>
@@ -40,11 +36,7 @@
   <header><h1>Link Decipher</h1><p>Local rules · no AI · no tracking</p></header>
   <main>
     <label><input type="checkbox" id="enabled"><span>Inspect links on hover<small>Show a warning when you point at a risky link.</small></span></label>
-    <fieldset class="mode">
-      <legend>Highlight links</legend>
-      <label><input type="radio" name="highlightMode" value="hover"><span>On hover<small>Outline the link you point at in the colour of its warning: red for risky links, green for real close buttons.</small></span></label>
-      <label><input type="radio" name="highlightMode" value="off"><span>Off<small>No outlines; only the tooltip.</small></span></label>
-    </fieldset>
+    <label><input type="checkbox" id="highlightOnHover"><span>Highlight links on hover<small>Outline the link you point at in the colour of its warning: red for risky links, green for real close buttons.</small></span></label>
     <label><input type="checkbox" id="showSafe"><span>Also show safe links<small>Always display where a link really goes.</small></span></label>
     <label><input type="checkbox" id="resolveShortLinks"><span>Unshorten short links<small>Follows up to 5 redirects and reads only the response headers. No cookies, no page content.</small></span></label>
     <label><input type="checkbox" id="showTiming"><span>Show timing (demo mode)</span></label>
