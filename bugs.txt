@@ -1,0 +1,6 @@
+- the tooltip for the bottom links are not showing fully in the screen, this error still exits when I tested with a website footer
+  also inside the ads frames, if box is not able to show fully, only show the warning sign and allow user to inspect for reasons
+  need to be fixed
+
+
+

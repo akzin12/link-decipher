@@ -1,0 +1,246 @@
+Step 01 - Initialize git
+Date: 2026-11-29   Commit: cff6bf3
+
+What changed
+- Turned the project folder into a git repository.
+- Added .gitignore (.DS_Store, node_modules/).
+- First commit holds the original Claude-generated project, as a baseline.
+
+Why
+- So every later change can be reviewed (git diff) and undone (git restore / git revert).
+
+
+Step 02 - Rename project to "Link Decipher"
+Date: 2026-11-29   Commit: 34e5de0
+
+What changed
+- Replaced "Inspect Hidden Links" with "Link Decipher" in:
+  src/manifest.json (extension name, toolbar tooltip), src/popup.html (header),
+  README.md, demo/demo.html (titles), eval/run_eval.js (output header),
+  code comments in rules.js, content.js, background.js.
+- Renamed the double-load guard in content.js: __inspectHiddenLinks -> __linkDecipher.
+
+Testing
+- 11/11 unit tests pass.
+
+
+Step 03 - Reduce false alarms on real sites
+Date: 2026-11-29   Commit: 1c85e95
+
+Problem found
+These normal sites were wrongly warned about:
+  finance.com (danger, "looks like binance"), cloud.com (danger, "looks like icloud"),
+  amazon.fr / mail.google.co.jp (suspicious), githubstatus.com / googleblog.com (suspicious),
+  link text "twitter.com" -> x.com (danger), bucher.ch with u-umlaut (suspicious).
+
+What changed (src/rules.js)
+1. Country domains: the brand's exact name + a real country ending is official
+   (amazon.de, amazon.co.jp, amazon.com.br).
+   - Anything between the name and the ending is still flagged:
+     amazon-login.de, amazon.secure.de, amazon.com.evil.fr.
+   - Vanity/abused endings do NOT count as countries: .co .io .me .ly .to .tv .ai .cc .tk .ml ...
+2. Look-alike matching: a one-letter typo must keep the same first letter
+   (finance/binance and cloud/icloud are different words). Small exception list
+   (twister, papal, titter, amazona) found by scanning a 233k-word dictionary.
+   Still caught: paypall.com, binanse.com, goggle.com.
+3. International domains: punycode is decoded. Only flagged when alphabets are
+   mixed (Cyrillic "a" + Latin "pple") or every letter imitates Latin ("аррӏе").
+   bucher.ch, яндекс.рф are no longer flagged.
+   Look-alike check now compares what the domain looks like on screen.
+4. Same-company domains are not a text mismatch: twitter.com/x.com, amazon.com/amazon.co.uk.
+5. Added official domains: githubstatus.com, githubassets.com, googleblog.com,
+   withgoogle.com, google.dev; new brand entries youtube, twitter.
+
+Testing
+- 19 unit tests pass (8 new).
+- Evaluation: 100% detection, false positives 1 -> 0 (bucher.ch fixed).
+
+Known trade-off
+- A brand that does not own a given country domain (e.g. chase.pl) would be treated as official.
+
+
+Step 04 - Bug fixes and new features (trusted sites, highlighting)
+Date: 2026-11-29   Commit: da06b88
+
+Bugs fixed
+1. Blocked short link: the tooltip turned red with no explanation. Now it says the
+   short link tried to send you to a private network address. (content.js)
+2. Some shorteners reject HEAD requests: the resolver now retries once with GET and
+   aborts as soon as the headers arrive, so the page body is never downloaded. (background.js)
+3. Single-page apps that replace <body> deleted the tooltip; it now re-attaches itself. (content.js)
+4. First hover could ignore saved settings (they load asynchronously); hover/focus now
+   waits for them. (content.js)
+
+New features
+1. "Highlight risky links" (popup toggle, off by default): solid red outline = likely
+   dangerous, dashed = suspicious, without hovering. Only links near the screen are checked
+   (IntersectionObserver), new links are covered (MutationObserver), and the page's own
+   styling is restored when turned off.
+2. Trusted sites (popup): add/remove list, plus an "I trust ..." button after checking a link.
+   Trust applies to the FINAL destination: trusting google.com does not trust a site that a
+   Google redirect forwards to. Subdomains of a trusted site are trusted.
+   (rules.js: normalizeTrusted, isTrusted, applyTrust, destinationOf)
+
+Testing
+- 23 unit tests pass.
+- 20 simulated-browser checks (jsdom + fake chrome API) of tooltip, highlighting and popup pass.
+- Resolver HEAD -> GET retry tested with a fake server.
+- Not yet tested in real Chrome.
+
+Note
+- Trusting a free-hosting domain (e.g. github.io) trusts every site hosted there.
+
+
+Step 05 - Stop flagging javascript:void(0); detect fake ad close buttons
+Date: 2026-11-29   Commit: 8cb383f
+
+Problem
+- Every javascript:void(0) link got a warning, including real menus, tabs and close buttons.
+- Goal: keep warning about FAKE ad close buttons.
+
+Why it's safe
+- javascript:void(0) does nothing by itself. The danger of a fake close button is what it
+  opens, so the check now looks at behaviour instead of the href.
+
+What changed
+- rules.js:
+  - javascript:void(0), javascript:;, javascript:showMenu() -> no warning.
+  - javascript: code that opens a URL (window.open('https://...')) -> analyzed like a link to that site.
+  - Hidden/encoded code (eval, atob, unescape, fromCharCode, \x..) -> flagged (3 points).
+- content.js (new page check):
+  - A link that LOOKS like a close button ("✕", "×", "Close", "Skip ad", aria-label/class "close")
+    but opens ANOTHER site -> Likely dangerous (6 points).
+  - A close button whose href does nothing but whose inline onclick opens another site
+    -> Suspicious (5 points).
+  - Close links that stay on the same site, or use void(0) / "#", stay silent.
+  - Tooltip shows "Runs code on this page" instead of "javascript:".
+- demo.html: new section 7 with one real and two fake close buttons.
+
+Testing
+- 26 unit tests pass; 13 simulated-browser checks pass ("Closet sale" is not a close button,
+  highlight mode outlines only the fake one).
+
+Limitation
+- Close buttons made from <div>/<button>, or with click handlers added by page scripts,
+  can't be inspected without running page code.
+
+
+Step 06 - Scam-heavy ending alone no longer warns  (REVERTED in step 07)
+Date: 2026-11-29   Commit: 051a08b
+
+Request
+- Considered removing .online from the suspicious-ending list (argument: no SEO penalty).
+- Decision: SEO is irrelevant to phishing risk, so .online stayed on the list. Instead
+  (option 1), a link whose ONLY warning sign was its ending showed nothing; the ending
+  still added 2 points together with other signs.
+
+What changed
+- rules.js: levelForReasons() with WEAK_ALONE = {'tld'}.
+- Labels: "No strong warning signs" when level is none but score > 0.
+
+Result
+- mybakery.online: Caution -> nothing. secure-login.online/verify: still Suspicious.
+Step 07 - Revert step 06
+Date: 2026-11-29   Commit: e2c3c83
+
+Why
+- A real phishing link from a spam email was shown as "No strong warning signs".
+
+What changed
+- Step 06 undone with git revert. A scam-heavy ending (.online, .xyz, .top ...) alone gives
+  "Caution" (2 points) again; with another sign it is Suspicious or higher.
+
+Testing
+- 26 unit tests pass.
+
+Open options
+- Raise the ending alone from 2 to 3 points so it shows "Suspicious" (more red warnings on normal sites).
+- Share the phishing link (personal details removed) to look for a rule that catches it without the ending.
+
+
+Step 08 - URLhaus Auth-Key support in the evaluation download script
+Date: 2026-11-29   Commit: b1456e6
+
+Problem
+- URLhaus now requires an Auth-Key; the old plain-text download returned nothing.
+- The script also used `shuf`, which macOS doesn't have, so it failed on this machine anyway.
+
+What changed
+- eval/get_malicious.sh:
+  - URLhaus now comes from the API https://urlhaus-api.abuse.ch/v1/urls/recent/limit/1000/
+    with the "Auth-Key" header (up to 1000 URLs from the past 3 days).
+  - The key is read from eval/.env (URLHAUS_AUTH_KEY=...) or the URLHAUS_AUTH_KEY environment
+    variable, and passed to curl on stdin so it never shows in the process list or shell history.
+  - No key / wrong key: clear message, and the file is built from OpenPhish only.
+  - Random sampling done with Node instead of shuf.
+- .gitignore: .env, *.env, and raw feed downloads (openphish_raw.txt, urlhaus_raw.txt/json).
+- eval/.env.example: template to copy to eval/.env.
+- README: how to get and store the key.
+
+Where to save the key
+- eval/.env  (git-ignored). Never commit it or paste it into chat.
+
+Testing
+- No key: 35 OpenPhish URLs written, URLhaus skipped with a message.
+- Fake key: URLhaus answers HTTP 403, script reports it and still finishes.
+- JSON parsing checked against a mock response in the documented format.
+- Not yet tested with a real key.
+
+
+Step 09 - Rule updates (fetch now / auto-fetch daily) and bugs.txt fixes
+Date: 2026-11-29   Commit: 54fb8a4
+
+New: rule updates
+- Popup -> "Rule updates": "Fetch latest rules" button, "Update rules automatically"
+  (once a day, off by default), "Use built-in only", and a "Rules source" URL box (https only).
+- A rules file is DATA ONLY (extra brands, shorteners, endings, credential words, and
+  reported phishing hosts). It can only ADD to the built-in lists, never remove them.
+  It is validated before use; a bad file is rejected and the previous rules are kept.
+  Shared platforms (github.io, vercel.app ...) and brand sites are never listed as phishing.
+- New rule "known-phishing" (6 points): the host is on the downloaded OpenPhish list.
+- rules/build_rules_update.js builds rules/rules-update.json from rules/additions.json
+  plus the current OpenPhish hosts. Push it to GitHub and use its raw URL as the source.
+- Files: rules.js (validate/apply/reset), background.js (fetch, daily chrome.alarms,
+  messages), content.js + popup.js (load stored rules), popup.html, manifest.json
+  ("alarms" permission), rules/.
+- Brands stripe, discord, telegram, booking were dropped from additions.json: the dictionary
+  scan showed false alarms (discard.com, strike.com, hotelbooking.com).
+
+Fixed from bugs.txt
+1. Tooltip cut off for links near the bottom of the screen:
+   - placed below or above depending on available room; if it fits on neither side,
+     uses the bigger side and caps its height; clamped left/right; never off-screen.
+   - wrapped links: anchored to the line under the mouse.
+   - tooltip host moved from <body> to <html> (a transform on <body> broke fixed positioning).
+   - re-positioned on window resize.
+2. Real close buttons highlighted green:
+   - a close button that stays on the page (javascript:void(0) or "#", no inline onclick
+     opening another page) gets a green outline in highlight mode and a green
+     "Real close button - Stays on this page" tooltip (when highlight or show-safe is on).
+   - fake close buttons stay red. Limitation: click handlers added by page scripts can't
+     be seen, so green means "doesn't link anywhere", not a guarantee.
+
+Testing
+- 31 unit tests pass (5 new for rule updates).
+- 33 new simulated-browser checks pass: tooltip placement (bottom, top, corner, too tall,
+  partly off-screen), green/red close buttons, rules reaching pages and popup, background
+  fetch/validate/store, up-to-date, rejected file, HTTP error, non-https and private
+  sources refused, daily alarm on/off.
+- Not yet tested in real Chrome.
+
+Found while testing
+- With the real eval/malicious.txt (35 OpenPhish + 15 URLhaus), detection is 30%
+  (built-in rules only), not the 100% from the hand-written test cases.
+
+
+Step 10 - Push to GitHub
+Date: 2026-11-29   Remote: git@github.com:akzin12/link-decipher.git (branch master)
+
+What changed
+- URLhaus Auth-Key regenerated by the user; eval/.env.example cleared in commit ef39527.
+  The old (revoked) key is still visible in the history at commit b1456e6.
+- Committed pending changes: real short links in demo/demo.html, updates.txt (replacing
+  the updates/ folder), bugs.txt.
+- Not pushed: eval/.env (the new key), raw feed downloads (git-ignored), and
+  eval/malicious.txt (a list of live phishing/malware links).
+- Pushed master to GitHub.
