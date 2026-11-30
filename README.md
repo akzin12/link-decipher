@@ -30,7 +30,7 @@ src/
   popup.html/js   Settings and manual link checker
 rules/            Rule updates and data builders: additions.json, build_rules_update.js, rules-update.json, build_psl.js
 demo/demo.html    Demo page covering every rule, plus a 5,000-link stress test
-eval/             Evaluation: benign.txt, get_malicious.sh, run_eval.js
+eval/             Evaluation: get_malicious.js, get_benign.js, run_eval.js, hard_cases.tsv, benign_seeds.txt, data/
 test/             Unit tests (node --test test/*.test.js)
 ```
 
@@ -97,18 +97,68 @@ The evaluation counts a link as **flagged** when its score is 3 or more.
 
 ## Evaluation
 
-URLhaus now requires a free Auth-Key. Create one at https://auth.abuse.ch/, then
-`cp eval/.env.example eval/.env` and paste it after `URLHAUS_AUTH_KEY=`. `eval/.env` is git-ignored.
-Without a key the script still runs, using OpenPhish only.
+The evaluation runs the exact same rules engine as the extension (`src/rules.js`, built-in rules only, no rule update
+applied) over labelled links, analysed as text.
+
+### Collecting data
 
 ```bash
-bash eval/get_malicious.sh      # downloads 35 OpenPhish + 15 URLhaus URLs as text (never opens them)
-node eval/run_eval.js           # detection rate, false-positive rate, per-rule hits, latency
-node eval/run_eval.js --threshold 6
+node eval/get_malicious.js   # ~300 OpenPhish (phishing) + ~100 URLhaus (malware) -> eval/data/malicious-YYYY-MM-DD.tsv
+node eval/get_benign.js      # ~2,300 legitimate links                             -> eval/data/benign-YYYY-MM-DD.tsv
+node eval/run_eval.js        # report -> eval/results/report.md (+ results.csv, summary.json)
+node eval/run_eval.js --threshold 6        # headline at "Likely dangerous" instead of "Suspicious"
+node eval/run_eval.js --date 2026-11-30    # only one day's files
 ```
 
-Results are written to `eval/results.csv` and `eval/results.json`. If `malicious.txt` is missing, the script falls back to
-`synthetic_malicious.txt`. Those are hand-written test cases, **not** a real dataset, so don't report numbers from them.
+* **Malicious links** are downloaded as text and never opened. They are processed in memory and saved **defanged**
+  (`hxxps://evil[.]com`), so antivirus and macOS don't flag the folder; `run_eval.js` converts them back only in memory.
+  At most 3 links per site are kept, so one phishing kit doesn't dominate. The files are git-ignored.
+  URLhaus needs a free Auth-Key: create one at https://auth.abuse.ch/, `cp eval/.env.example eval/.env`, and paste it after
+  `URLHAUS_AUTH_KEY=` (`eval/.env` is git-ignored). Without a key, only OpenPhish is used. `bash eval/get_malicious.sh` still works.
+* **Benign links**, each category reported separately:
+  * `tranco-top`: home pages of the 1,000 most popular sites ([Tranco](https://tranco-list.eu/) list);
+  * `tranco-tail`: home pages of 500 random sites ranked 1,001-100,000;
+  * `real-links`: links found on the pages in `eval/benign_seeds.txt` (news, education, shopping …), the links people
+    actually click;
+  * `free-hosting`: 100 legitimate project sites on GitHub Pages, Vercel, Netlify … from community "awesome" lists;
+  * `short-links`, and `handpicked` (the hand-written `eval/benign.txt`).
+* **Hard cases** (`eval/hard_cases.tsv`): 30 made-up phishing links that try to dodge the rules (fresh domains, trusted
+  platforms, split brand names …). Reported separately, not in the headline.
+* Each collection day gets its own file; `run_eval.js` combines all of them. Without collected data it falls back to
+  `synthetic_malicious.txt`: hand-written test cases, **not** a real dataset, so don't report numbers from them.
+
+The report contains: headline numbers at score ≥ 3 and ≥ 6, results per category, a threshold sweep (1-12), baselines,
+a per-rule table (how often each rule fires on malicious and benign links, and how many detections it decides), an
+ablation (one rule removed at a time), the hard cases, and lists of missed links and false alarms.
+
+### Results (collected 2026-11-30: 398 malicious, 2,268 benign)
+
+| | Score ≥ 3 ("Suspicious") | Score ≥ 6 ("Likely dangerous") |
+|---|---|---|
+| Detection rate | **86.7%** (phishing 85.9%, malware 89.0%) | 23.6% |
+| False-alarm rate | **7.9%** | 0.1% |
+| Precision | 65.7% | 97.9% |
+
+| Benign set | Links | False alarms (score ≥ 3) |
+|---|---|---|
+| Real links from everyday pages | 615 | 1.6% |
+| Less popular sites (Tranco 1,001-100,000) | 500 | 0.0% |
+| Popular sites (Tranco top 1,000) | 1,000 | 7.0% |
+| Legitimate free-hosted project sites | 100 | 100% (by design: free hosting alone is Suspicious) |
+| Hand-picked (trackers, login pages, downloads) | 50 | 0.0% |
+
+* **Free hosting is the backbone and the main cost.** It decides 235 of the 345 detections. Without it, detection drops to
+  27.6% and false alarms to 1.5%.
+* **Bare IP addresses** catch most of the malware (removing that rule costs 21.6 points of detection).
+* Simple baselines are far weaker: "scam-heavy ending only" detects 1.8%, "brand name / look-alike only" 3.5%.
+* **Hard cases:** 8 of 30 caught. Missed: fresh domains, phishing on trusted platforms (Google Forms, Dropbox, Discord),
+  split brand names, encoded redirects, unknown shorteners.
+* **Missed malicious links:** 53; 31 of them have no warning sign at all (typically a fresh `.com` with no brand name).
+* Analysis time: about 0.12 ms per link (mean), 0.22 ms p95.
+
+Caveats: one day of data; the feeds have their own biases (OpenPhish is heavy on free hosting); home pages are easy
+benign cases; links are analysed as text only, so unshortening and the in-page checks (invisible links, fake close buttons)
+that the extension adds in the browser are not included.
 
 ## Optional features
 
@@ -158,14 +208,38 @@ Don't evaluate with an update applied: its reported-phishing list comes from the
 ## Known limitations (good material for the slides)
 
 * An extension can't do its own DNS lookups, so a public hostname that resolves to a private IP (DNS rebinding) is only caught by Chrome's own protections, not by this extension's rules.
-* Brand and TLD lists are hand-maintained. New brands and new TLDs need updates.
+* Brand and TLD lists are hand-maintained. New brands and new TLDs need updates. The evaluation found 34 false alarms on
+  real brand-owned domains that are missing from the brand lists, e.g. `github.blog`, `githubuniverse.com`, `github.community`,
+  `netflixtechblog.com`, `adobe.io`, `amazontrust.com`, `amazon-adsystem.com`, `apple-dns.net`.
 * Site names depend on the Public Suffix List. It changes every few weeks, so the bundled copy ages until it is refreshed
   (`node rules/build_psl.js`) or a rule update brings a newer one. Hosting services missing from it (or from `FREE_HOSTING`)
   are treated as one site, e.g. `tenant.sharepoint.com` counts as Microsoft's `sharepoint.com`. If `psl.js` can't load, a
   small built-in list of common country endings is used instead.
 * With a rule update applied, each page also reads the stored rules (about 180 KB including the suffix list) once when it loads.
 * A brand's name with a country ending (`chase.pl`) only gets a **Caution** note, because the extension can't know which country domains each company owns. A scammer who registers an unclaimed one is not flagged as dangerous.
-* Free hosting is **Suspicious** on its own, so legitimate GitHub Pages, Vercel or Netlify sites are warned about too. Add sites you know to **Trusted sites**. `benign.txt` contains no such sites, so the false-positive rate doesn't measure this.
+* Free hosting is **Suspicious** on its own, so legitimate GitHub Pages, Vercel, Netlify or Blogspot sites are warned about
+  too: all 100 legitimate free-hosted sites in the evaluation were flagged. Add sites you know to **Trusted sites**.
+* An address that is itself a company-run ending gets the free-hosting warning even with no page under it. This was meant for
+  path-based hosting (`s3.amazonaws.com/anyone/page.html`), but it also flags bare infrastructure home pages such as
+  `akamaiedge.net` or `appspot.com` (41 of the 70 false alarms on the Tranco top 1,000; few people click these).
+* The evaluation used one day of data, and phishing on trusted platforms (Google Forms, Dropbox, Discord file links) or on
+  fresh domains with no brand name mostly isn't caught: static link analysis can't tell those pages apart from real ones.
 * A fake close button is only caught when the link itself, or its inline `onclick` attribute, goes to another site. Click handlers added by page scripts, and close buttons built from `<div>` or `<button>` instead of links, can't be inspected without running page code.
 * Pages that rewrite `href` on mousedown (JavaScript redirects) can't be inspected before the click.
 * Attackers who know the rules can avoid them, e.g. with a fresh `.com` domain that has no brand name in it.
+
+## Future work
+
+* **Brand lists:** add the brand-owned domains found by the evaluation (`github.blog`, `netflixtechblog.com`, `adobe.io`,
+  `amazontrust.com` …), and build brand lists from a source of company-owned domains instead of by hand.
+* **Free hosting:** only treat a platform's own ending as free hosting when there is a page under it (a path), so bare
+  infrastructure home pages aren't flagged; consider a lower score for well-known project hosting (GitHub Pages) combined
+  with stronger signals (login words, brand names) to cut the 100% false-alarm rate on legitimate free-hosted sites.
+* **More data:** collect on several days and evaluate on links that appeared after the rules were frozen (a time split),
+  which also measures the value of rule updates fairly. Re-evaluate after any rule change on fresh data, not on the data
+  used to find the problem.
+* **Trusted platforms:** detect phishing on Google Forms, Dropbox, Discord and similar services (e.g. form or file links
+  combined with brand or login words), and decode common encoded redirects.
+* **In-browser evaluation:** test unshortening and the in-page checks (invisible links, fake close buttons) on real pages,
+  and run a small user study on whether the explanations help people decide correctly and quickly.
+

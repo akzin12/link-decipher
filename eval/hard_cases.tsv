@@ -1,0 +1,34 @@
+# Hard cases: hand-written phishing/malware links that try to dodge the rules (all made up: fake
+# domains, or fake paths on real platforms). Reported separately by run_eval.js ("hard-cases"),
+# NOT included in the headline detection rate. They show the limits of static link analysis.
+# Format: <technique>\t<url>
+fresh-domain	https://account-review-center.com/session
+fresh-domain	https://verify-account-now.com/login
+fresh-domain	https://secure-billing-update.com/
+brand-split	https://pay-pal-help.com/
+brand-split	https://pay.pal-verify.com/
+short-brand-combo	https://chaseonline-alerts.com/
+short-brand-combo	https://dhl-parcel-tracking.com/
+different-first-letter	https://faypal.com/signin
+different-first-letter	https://gmazon.com/orders
+brand-in-path-only	https://secure-docs.net/microsoft/document
+compromised-site	https://smallbakery-example.com/wp-includes/office365/index.php
+trusted-platform	https://docs.google.com/forms/d/e/1FAIpQLSf-fake-form-id/viewform
+trusted-platform	https://sites.google.com/view/secure-account-check
+trusted-platform	https://forms.office.com/r/FakeFormId123
+trusted-platform	https://www.dropbox.com/s/abc123fake/Invoice_2026.html
+trusted-platform	https://drive.google.com/file/d/1FakeFileId/view
+trusted-platform	https://cdn.discordapp.com/attachments/111/222/Invoice.pdf.exe
+trusted-platform	https://github.com/someuser/tool/releases/download/v1/setup.exe
+ipfs-gateway	https://cloudflare-ipfs.com/ipfs/bafybeifakecidfakecidfakecid/login.html
+path-redirect	https://www.example-redirector.com/out/https%3A%2F%2Fwallet-recover.top%2Fverify
+encoded-redirect	https://track.example-mail.com/c/eyJ1cmwiOiJodHRwczovL3dhbGxldC1yZWNvdmVyLnRvcCJ9
+unknown-shortener	https://s.eu/abc123
+unknown-shortener	https://shorturl.asia/xyz789
+known-shortener	https://bit.ly/3xYzAbc
+homoglyph	https://amaz0n-support.net/
+homoglyph	https://xn--pypal-4ve.com/signin
+typo	https://paypall-secure.com/
+brand-subdomain	https://appleid.apple.com.verify-account.info/
+brand-subdomain	https://login.microsoftonline.com.session-check.com/
+digits	https://micros0ft365.com/login

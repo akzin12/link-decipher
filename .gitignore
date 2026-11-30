@@ -9,3 +9,7 @@ eval/results.json
 eval/openphish_raw.txt
 eval/urlhaus_raw.txt
 eval/urlhaus_raw.json
+
+# Evaluation: malicious link samples (live phishing/malware links, even though defanged) and generated results
+eval/data/malicious-*.tsv
+eval/results/
