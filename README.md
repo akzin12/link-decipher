@@ -242,4 +242,9 @@ Don't evaluate with an update applied: its reported-phishing list comes from the
   combined with brand or login words), and decode common encoded redirects.
 * **In-browser evaluation:** test unshortening and the in-page checks (invisible links, fake close buttons) on real pages,
   and run a small user study on whether the explanations help people decide correctly and quickly.
+* **Links inside web components (shadow DOM):** sites built from web components (e.g. Reddit's `<shreddit-post>`,
+  `<faceplate-…>` elements) can put links inside a component's shadow DOM. The page-level hover listener then sees the
+  component, not the link (`linkFrom(e.target)` in `content.js`), so no tooltip appears. Fix: find the real `<a>` in the
+  event's `composedPath()` for hover, focus and the outline. This works for open shadow DOM; links in closed shadow DOM
+  can't be reached by any extension.
 

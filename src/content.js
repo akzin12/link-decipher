@@ -48,7 +48,7 @@
   shadow.innerHTML = `
     <style>
       .tip { position: fixed; box-sizing: border-box; max-width: min(380px, calc(100vw - 16px)); min-width: min(240px, calc(100vw - 16px)); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
-             color: #1a1a1a; background: #fff; border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.22);
+             color: #111; background: #fff; border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.22), 0 0 0 1px rgba(0,0,0,.08);
              border-left: 6px solid var(--c); overflow: hidden; display: none; }
       .tip.show { display: block; }
       .hd { padding: 8px 12px 6px; background: var(--bg); display: flex; align-items: center; gap: 8px; }
@@ -70,7 +70,8 @@
       .hint { font-size: 10px; color: #555; }
       .tip.expanded { pointer-events: auto; overflow-y: auto; max-width: none; min-width: 0; }
       .close { display: block; margin: 2px 12px 8px auto; padding: 3px 10px; font: 12px system-ui, sans-serif;
-               border: 1px solid #ccc; border-radius: 6px; background: #f6f6f6; color: #222; cursor: pointer; }
+               border: 1px solid #111; border-radius: 6px; background: #111; color: #fff; cursor: pointer; }
+      .close:hover { background: #333; border-color: #333; }
     </style>
     <div class="tip" role="tooltip" aria-live="polite"></div>`;
   const tip = shadow.querySelector('.tip');
