@@ -14,7 +14,7 @@
   const HOVER_DELAY_MS = 250;
   // highlightMode: 'hover' = outline the link under the pointer (default), 'off' = no outlines.
   // (Older versions had "always", which now counts as 'hover'.)
-  const settings = { showSafe: false, resolveShortLinks: true, showTiming: false, enabled: true, highlightMode: 'hover', trustedDomains: [] };
+  const settings = { showSafe: false, resolveShortLinks: true, showTiming: false, enabled: true, highlightMode: 'hover', verboseTooltip: true, trustedDomains: [] };
   const highlightMode = () => (settings.highlightMode === 'off' ? 'off' : 'hover');
   // Nothing is shown until the saved settings have loaded, so the first hover
   // on a page can't use the defaults instead of the user's choices.
@@ -47,22 +47,35 @@
   const shadow = hostEl.attachShadow({ mode: 'closed' });
   shadow.innerHTML = `
     <style>
+      /* Two tooltip styles (popup -> "Detailed tooltip"):
+         detailed: level, "Actually goes to" + destination, address, all reasons, redirect path;
+         label:    one line, "⚠ Likely dangerous  paypa1.com". */
       .tip { position: fixed; box-sizing: border-box; max-width: min(380px, calc(100vw - 16px)); min-width: min(240px, calc(100vw - 16px)); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
              color: #111; background: #fff; border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.22), 0 0 0 1px rgba(0,0,0,.08);
              border-left: 6px solid var(--c); overflow: hidden; display: none; }
       .tip.show { display: block; }
       .hd { padding: 8px 12px 6px; background: var(--bg); display: flex; align-items: center; gap: 8px; }
-      .badge { font-weight: 700; font-size: 12px; letter-spacing: .02em; text-transform: uppercase; color: var(--c); }
+      .badge { font-weight: 700; font-size: 12px; letter-spacing: .02em; text-transform: uppercase; color: var(--c); white-space: nowrap; }
       .dest { padding: 6px 12px 2px; }
       .dest .lbl { color: #666; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
       .dest .dom { font-size: 16px; font-weight: 700; word-break: break-all; }
+      .dest .note { color: var(--c); font-size: 11px; font-weight: 600; }
       .full { color: #555; font-size: 11px; word-break: break-all; padding: 0 12px 6px; max-height: 3.2em; overflow: hidden; }
       ul { margin: 0; padding: 4px 12px 8px 28px; }
       li { margin: 3px 0; }
       .chain { padding: 2px 12px 8px; font-size: 11px; color: #444; }
       .chain ol { margin: 2px 0 0; padding-left: 18px; }
       .chain li { word-break: break-all; }
+      .chain .warn { color: var(--c); font-weight: 600; }
       .ft { padding: 4px 12px 6px; font-size: 10px; color: #888; border-top: 1px solid #eee; }
+      /* Label only: one line. */
+      .tip.label { min-width: 0; border-radius: 8px; border-left-width: 5px; }
+      .tip.label .hd { padding: 6px 10px; gap: 9px; align-items: baseline; }
+      .tip.label .badge { text-transform: none; letter-spacing: 0; }
+      .tip.label .dom { font-weight: 600; }
+      .tip.label .ft { padding: 3px 10px 5px; }
+      /* Expanded details (from the small-frame badge): the whole address. */
+      .tip.expanded .full { max-height: none; }
       /* Small frames (ads): only a badge; clicking it opens the details over the whole frame. */
       .tip.compact { min-width: 0; border-radius: 8px; pointer-events: auto; cursor: pointer; }
       .tip.compact .hd { padding: 4px 8px; flex-wrap: wrap; gap: 2px 8px; }
@@ -85,10 +98,10 @@
   ensureHost();
 
   const LEVELS = {
-    none:       { label: 'No warning signs',  c: '#1e8e3e', bg: '#e6f4ea' },
+    none:       { label: 'Likely safe',       c: '#1e8e3e', bg: '#e6f4ea' },
     realClose:  { label: 'Real close button', c: '#1e8e3e', bg: '#e6f4ea' },
     caution:    { label: 'Caution',           c: '#b06000', bg: '#fef7e0' },
-    suspicious: { label: 'Suspicious link',   c: '#d93025', bg: '#fce8e6' },
+    suspicious: { label: 'Suspicious',        c: '#d93025', bg: '#fce8e6' },
     danger:     { label: 'Likely dangerous',  c: '#a50e0e', bg: '#f9d6d3' },
   };
 
@@ -96,33 +109,68 @@
     return String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   }
 
-  let lastRender = null; // { a, extra } of the tooltip on screen, to switch between badge and details
+  let lastRender = null; // { a, chain } of the tooltip on screen, to switch between badge and details
   let tipMode = 'full';  // 'full' | 'compact' (badge only) | 'expanded' (details filling the frame)
 
   function levelOf(a) {
     return a.realClose ? LEVELS.realClose : (LEVELS[a.level] || LEVELS.none);
   }
 
-  function render(a, extra) {
-    lastRender = { a, extra };
+  // Notes without points that still explain the result.
+  const INFO_IDS = ['embedded-redirect', 'shortener', 'trusted', 'real-close', 'same-site'];
+
+  /** Long names are cut in the middle so both ends stay visible: "account-verifica…update.com". */
+  function middleCut(s, max = 34) {
+    return s.length > max ? s.slice(0, Math.ceil(max / 2) - 1) + '…' + s.slice(-Math.floor(max / 2)) : s;
+  }
+
+  /** Where the link goes: { name, note }. note is set when a short link wasn't followed to the end. */
+  function destinationOf(a) {
+    if (a.realClose) return { name: 'Stays on this page', note: '' };
+    const name = LinkRules.destinationOf(a) || (/^javascript:/i.test(a.url) ? 'Runs code on this page' : a.url.split(':')[0] + ':');
+    if (!a.unknownDest) return { name, note: '' };
+    // Hop limit / timeout: the last site reached, marked as not final.
+    if (!a.resolvedDomain) return { name: 'Unknown', note: 'not followed' };
+    return { name: a.resolvedDomain, note: `last site reached after ${a.hops} hop${a.hops === 1 ? '' : 's'}, may go further` };
+  }
+
+  /**
+   * The tooltip. `chain` is the short-link result ({ checking } while it's being followed).
+   * Detailed (default, or the expanded small-frame details): level, "Actually goes to" +
+   * destination, address, reasons, redirect path. Otherwise one line: level + destination.
+   */
+  function render(a, chain) {
+    lastRender = { a, chain };
     const lv = levelOf(a);
+    const expanded = tipMode === 'expanded';
+    const detailed = expanded || settings.verboseTooltip !== false;
     tip.style.setProperty('--c', lv.c);
     tip.style.setProperty('--bg', lv.bg);
-    tip.classList.toggle('expanded', tipMode === 'expanded');
+    tip.classList.toggle('expanded', expanded);
+    tip.classList.toggle('label', !detailed);
     tip.classList.remove('compact');
-    const destDomain = a.realClose ? 'Stays on this page'
-      : LinkRules.destinationOf(a) || (/^javascript:/i.test(a.url) ? 'Runs code on this page' : a.url.split(':')[0] + ':');
-    const reasons = a.reasons.filter((r) => r.points > 0 || ['embedded-redirect', 'shortener', 'trusted', 'real-close', 'same-site'].includes(r.id));
-    let html = `<div class="hd"><span class="badge">${esc(lv.label)}</span></div>
-      <div class="dest"><div class="lbl">Actually goes to</div><div class="dom">${esc(destDomain)}</div></div>
-      <div class="full">${esc(a.resolvedUrl || a.url)}</div>`;
-    if (reasons.length) html += `<ul>${reasons.slice(0, 5).map((r) => `<li>${esc(r.text)}</li>`).join('')}</ul>`;
-    if (extra) html += extra;
+
+    let html;
+    if (!detailed) {
+      const safe = lv === LEVELS.none || lv === LEVELS.realClose;
+      // Short links show where they start and where they end: "bit.ly → parcel-check.pages.dev".
+      const from = a.isShortener ? `${siteOf(a.url)} → ` : '';
+      const d = destinationOf(a);
+      const dest = chain && chain.checking ? `${siteOf(a.url)} → …` : from + middleCut(d.name) + (a.unknownDest && a.hops ? ` (${a.hops}+ hops)` : '');
+      html = `<div class="hd"><span class="badge">${safe ? '✓' : '⚠'} ${esc(lv.label)}</span><span class="dom">${esc(dest)}</span></div>`;
+    } else {
+      const reasons = a.reasons.filter((r) => r.points > 0 || INFO_IDS.includes(r.id));
+      html = `<div class="hd"><span class="badge">${esc(lv.label)}</span></div>
+        <div class="dest"><div class="lbl">Actually goes to</div><div class="dom">${esc(destinationOf(a).name)}</div>${destinationOf(a).note ? `<div class="note">${esc(destinationOf(a).note)}</div>` : ''}</div>
+        <div class="full">${esc(a.resolvedUrl || a.url)}</div>`;
+      if (reasons.length) html += `<ul>${reasons.slice(0, expanded ? reasons.length : 5).map((r) => `<li>${esc(r.text)}</li>`).join('')}</ul>`;
+      html += chainHtml(chain, a.url);
+    }
     if (settings.showTiming) {
       const ms = typeof a.ms === 'number' ? a.ms.toFixed(2) : '–'; // never crash on a missing timing
       html += `<div class="ft">Analyzed in ${ms} ms · score ${a.score}${a.resolveMs != null ? ` · resolved in ${a.resolveMs} ms` : ''}</div>`;
     }
-    if (tipMode === 'expanded') html += '<button class="close" type="button">Close</button>';
+    if (expanded) html += '<button class="close" type="button">Close</button>';
     tip.innerHTML = html;
   }
 
@@ -213,7 +261,7 @@
 
   function rerender() {
     if (!currentLink || !lastRender) return;
-    render(lastRender.a, lastRender.extra);
+    render(lastRender.a, lastRender.chain);
     position(currentLink);
   }
   window.addEventListener('resize', rerender, { passive: true });
@@ -397,14 +445,28 @@
     return a;
   }
 
-  function chainHtml(res) {
+  const siteOf = (u) => { try { return LinkRules.registrableDomain(new URL(u).hostname); } catch (e) { return '?'; } };
+
+  /**
+   * Redirect path of a short link, in the detailed view:
+   *   Redirect path (2 hops): 1. bit.ly  2. t.co  3. parcel-check.pages.dev
+   *   Redirect path (stopped at the 5-hop limit, final destination unknown): 1. … 6. …
+   */
+  function chainHtml(res, short) {
     if (!res) return '';
+    const start = short ? esc(siteOf(short)) : 'This short link';
+    if (res.checking) return '<div class="chain">Checking where this short link leads…</div>';
     if (res.disabled) return '<div class="chain">Short-link resolving is turned off.</div>';
-    if (res.blocked) return `<div class="chain">⚠ ${esc(res.blocked)}</div>`;
-    if (res.error) return `<div class="chain">Could not resolve this short link (${esc(res.error)}).</div>`;
-    if (!res.chain || res.chain.length < 2) return '<div class="chain">Short link did not redirect.</div>';
-    const items = res.chain.map((u) => `<li>${esc(LinkRules.registrableDomain(new URL(u).hostname))}</li>`).join('');
-    return `<div class="chain">Redirect path${res.truncated ? ' (stopped after limit)' : ''}:<ol>${items}</ol></div>`;
+    const chain = res.chain && res.chain.length ? res.chain : [short || res.original];
+    const hops = chain.length - 1;
+    const hopText = `${hops} hop${hops === 1 ? '' : 's'}`;
+    const list = `<ol>${chain.map((u) => `<li>${esc(siteOf(u))}</li>`).join('')}</ol>`;
+    if (res.blocked) return `<div class="chain">Redirect path (<span class="warn">stopped: it points to a private network address</span>):${list}</div>`;
+    if (res.truncated) return `<div class="chain">Redirect path (<span class="warn">stopped at the ${res.maxHops || 5}-hop limit, final destination unknown</span>):${list}</div>`;
+    if (res.timedOut) return `<div class="chain">Redirect path (<span class="warn">timed out after ${hopText}, final destination unknown</span>):${list}</div>`;
+    if (res.error) return `<div class="chain">Could not follow ${start} (${esc(res.error)}).</div>`;
+    if (hops < 1) return `<div class="chain">${start} did not redirect.</div>`;
+    return `<div class="chain">Redirect path (${hopText}):${list}</div>`;
   }
 
   // ------------------------------------------------------------ links back to the site you're on
@@ -453,7 +515,7 @@
     const showGreen = a.realClose && highlightMode() === 'hover';
     if (a.level === 'none' && !needsResolve && !settings.showSafe && !showGreen) { hide(); return; }
 
-    render(a, needsResolve ? '<div class="chain">Checking where this short link leads…</div>' : '');
+    render(a, needsResolve ? { checking: true } : null);
     position(link);
     outline(link, a);
 
@@ -469,7 +531,9 @@
           const score = a.score + 4;
           final = { ...a, reasons, score, level: LinkRules.levelFor(score) };
         }
-        render(final, chainHtml(res));
+        // Not followed to the end (hop limit, timeout): the real destination isn't known.
+        if (res && (res.truncated || res.timedOut)) final = { ...final, unknownDest: true, hops: Math.max(0, (res.chain || []).length - 1) };
+        render(final, res || { error: 'no answer' });
         position(link);
         outline(link, final); // the outline always matches what the tooltip says
       });

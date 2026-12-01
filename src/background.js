@@ -127,6 +127,7 @@ async function doResolve(url) {
     method,
     blocked: c.blocked,
     truncated: c.truncated,
+    maxHops: MAX_HOPS,
     timedOut: !!c.timedOut,
     error,
     ms: Math.round(performance.now() - t0),

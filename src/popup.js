@@ -1,4 +1,4 @@
-const TOGGLES = { enabled: true, showSafe: false, resolveShortLinks: true, showTiming: false, autoUpdateRules: false };
+const TOGGLES = { enabled: true, verboseTooltip: true, showSafe: false, resolveShortLinks: true, showTiming: false, autoUpdateRules: false };
 
 chrome.storage.sync.get(TOGGLES, (s) => {
   for (const k of Object.keys(TOGGLES)) {
@@ -16,7 +16,7 @@ chrome.storage.sync.get({ highlightMode: 'hover' }, (s) => {
   el.addEventListener('change', () => chrome.storage.sync.set({ highlightMode: el.checked ? 'hover' : 'off' }));
 });
 
-const LABELS = { none: 'No warning signs', caution: 'Caution', suspicious: 'Suspicious link', danger: 'Likely dangerous' };
+const LABELS = { none: 'Likely safe', caution: 'Caution', suspicious: 'Suspicious link', danger: 'Likely dangerous' };
 const COLORS = { none: '#1e8e3e', caution: '#b06000', suspicious: '#d93025', danger: '#a50e0e' };
 
 function esc(s) {

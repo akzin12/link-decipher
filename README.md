@@ -12,6 +12,8 @@ CS 487 Final Project, Startup track. Aye Kyawt Zin (azin2).
    Or serve it instead: `cd demo && python3 -m http.server 8000`, then open http://localhost:8000/demo.html.
 4. Hover over links, or move to them with Tab. Click the toolbar icon for settings, a "paste a link to check" box, and your list of trusted sites.
    The hovered link is outlined in the colour of its warning (**Highlight links on hover**, checked by default); uncheck it for tooltips only.
+   **Detailed tooltip** (checked by default) shows the full explanation; uncheck it for a one-line tooltip with just the
+   warning level and the real destination.
    In a small frame (such as an ad) where the full tooltip doesn't fit, only a badge is shown: **click the badge** for the details.
    For the demo, turn on **Show timing** to display analysis latency in each tooltip.
 
@@ -81,7 +83,7 @@ dropped when it's consistent: the page you're on has the same country ending, or
 the name and the ending (`amazon-login.de`, `amazon.secure.de`) is flagged, and vanity or abused endings (`.co`, `.io`, `.tk`)
 don't count as countries.
 
-A short link that fully resolves to a destination with no warning signs shows **No warning signs** ("Short link to uic.edu").
+A short link that fully resolves to a destination with no warning signs shows **Likely safe** ("Short link to uic.edu").
 Link text that names a domain in the redirect path (e.g. "bit.ly link to UIC") isn't treated as a mismatch.
 
 Links back to the site you're on aren't warned about: on minesweeper.online, a link to minesweeper.online gets no score
@@ -92,7 +94,7 @@ as its own site.
 
 Plain `javascript:void(0)` links and ordinary function calls (`javascript:showMenu()`) are not warnings: normal sites use them for menus, tabs and real close buttons.
 
-Score → level: 0 = no warning signs, 1–2 = caution, 3–5 = suspicious, 6+ = likely dangerous.
+Score → level: 0 = likely safe (no warning signs), 1–2 = caution, 3–5 = suspicious, 6+ = likely dangerous.
 The evaluation counts a link as **flagged** when its score is 3 or more.
 
 ## Evaluation
@@ -162,6 +164,17 @@ that the extension adds in the browser are not included.
 
 ## Optional features
 
+* **Tooltip** (popup checkbox **Detailed tooltip**, checked by default):
+  * **Detailed:** the level, "Actually goes to" + the real destination, the full address, every reason (up to 5) and, for
+    short links, the numbered redirect path with the hop count ("Redirect path (2 hops)"). A short link that isn't followed
+    to the end says so: "stopped at the 5-hop limit, final destination unknown" (or timed out / private address blocked),
+    and the destination shows the last site reached with "last site reached after 5 hops, may go further".
+  * **Label only (unchecked):** one line, e.g. `⚠ Likely dangerous  paypa1.com` or `✓ Likely safe  wikipedia.org`.
+    Short links show where they start and end (`bit.ly → parcel-check.pages.dev`, or `bit.ly → example.net (5+ hops)` at the
+    hop limit). Long names are cut in the middle so both ends stay visible (`secure-account-v…-login-update.com`).
+  * Levels: **Likely safe** (green), **Caution** (orange), **Suspicious** / **Likely dangerous** (red), **Real close button** (green).
+* **Popup:** black-and-white design; colour is used only for warnings and results. Each option's explanation is behind
+  an ⓘ (shown on hover or keyboard focus), so the popup stays short.
 * **Highlight links on hover** (popup checkbox, checked by default): outlines the link you point at in the colour of its tooltip: solid red = likely dangerous, dashed red = suspicious, dotted amber = caution, green = real close button. The outline comes from the tooltip's own final result (after unshortening too), so the two always agree, and it is removed when the pointer leaves. Unchecked, only tooltips are shown, and real close buttons stay quiet. A close button counts as real when it stays on the page (`javascript:void(0)` or `#`, with no inline `onclick` that opens another page). Handlers added by page scripts can't be seen, so green means "doesn't link anywhere", not a guarantee. The page's own styling is saved and restored.
 * **Small frames**: when the full tooltip can't be shown completely (typically inside an ad frame), only a badge appears, e.g. "⚠ Likely dangerous · Click for details". **Clicking the badge** opens the full details over the frame, with a **Close** button; **Esc** or a click outside also closes them. The click on the badge isn't passed to the page, so an ad doesn't count it. The badge disappears as soon as the cursor is anywhere other than the link, the badge, or the narrow strip of gap leading from the link to the badge. The cursor position is checked on every mouse move, because Chrome doesn't always send enter/leave events (e.g. when the cursor leaves an iframe). Sizes are measured with `visualViewport`, which also follows pinch-zoom.
 * **Trusted sites**: links whose final destination is a trusted site (or one of its subdomains) are never flagged. Add sites in the popup, or click **I trust …** after checking a link. Trusting a redirector (e.g. `google.com`) does not trust the sites it forwards to.
