@@ -47,44 +47,52 @@
   const shadow = hostEl.attachShadow({ mode: 'closed' });
   shadow.innerHTML = `
     <style>
-      /* Two tooltip styles (popup -> "Detailed tooltip"):
-         detailed: level, "Actually goes to" + destination, address, all reasons, redirect path;
-         label:    one line, "⚠ Likely dangerous  paypa1.com". */
-      .tip { position: fixed; box-sizing: border-box; max-width: min(380px, calc(100vw - 16px)); min-width: min(240px, calc(100vw - 16px)); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
-             color: #111; background: #fff; border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.22), 0 0 0 1px rgba(0,0,0,.08);
-             border-left: 6px solid var(--c); overflow: hidden; display: none; }
+      /* Dark style: black box with a double white border, rounded corners and a soft drop shadow. Colour only for the
+         warning: the level label (white on the level colour), the RISK meter and the ▶ markers.
+         --c: level colour (label background); --cl: brighter version for coloured text on black.
+         Two layouts (popup -> "Detailed tooltip"):
+           detailed: level + RISK, "Actually goes to" + destination, address, reasons, redirect path;
+           label:    one line, "⚠ Likely dangerous  paypa1.com  RISK ■■■■■■". */
+      .tip { position: fixed; box-sizing: border-box; max-width: min(380px, calc(100vw - 16px)); min-width: min(240px, calc(100vw - 16px));
+             font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #f2f2f2; background: #000;
+             border: 3px solid #fff; outline: 3px solid #000; border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.22), 0 0 0 1px rgba(0,0,0,.08);
+             overflow: hidden; display: none; }
       .tip.show { display: block; }
-      .hd { padding: 8px 12px 6px; background: var(--bg); display: flex; align-items: center; gap: 8px; }
-      .badge { font-weight: 700; font-size: 12px; letter-spacing: .02em; text-transform: uppercase; color: var(--c); white-space: nowrap; }
-      .dest { padding: 6px 12px 2px; }
-      .dest .lbl { color: #666; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
-      .dest .dom { font-size: 16px; font-weight: 700; word-break: break-all; }
-      .dest .note { color: var(--c); font-size: 11px; font-weight: 600; }
-      .full { color: #555; font-size: 11px; word-break: break-all; padding: 0 12px 6px; max-height: 3.2em; overflow: hidden; }
-      ul { margin: 0; padding: 4px 12px 8px 28px; }
-      li { margin: 3px 0; }
-      .chain { padding: 2px 12px 8px; font-size: 11px; color: #444; }
+      .hd { padding: 7px 10px 6px; background: #000; border-bottom: 3px solid #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .badge { font-weight: 800; font-size: 12.5px; color: #fff; background: var(--c); padding: 2px 8px 3px; border-radius: 4px; white-space: nowrap; }
+      .meter { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; font-size: 9.5px; font-weight: 800; letter-spacing: .08em; color: #a8a8a8; }
+      .meter b { margin-right: 5px; }
+      .meter i { display: inline-block; width: 7px; height: 10px; background: #333; }
+      .meter i.on { background: var(--cl); }
+      .dest { padding: 8px 10px 0; }
+      .dest .lbl { color: #9a9a9a; font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; }
+      .dest .dom { color: #fff; font-size: 16px; font-weight: 800; word-break: break-all; }
+      .dest .note { color: var(--cl); font-size: 11px; font-weight: 700; }
+      .full { color: #9a9a9a; font: 11px/1.4 ui-monospace, Menlo, Consolas, monospace; word-break: break-all; padding: 2px 10px 6px; max-height: 3em; overflow: hidden; }
+      ul { margin: 0; padding: 2px 10px 8px 26px; list-style: none; }
+      ul > li { position: relative; margin: 3px 0; }
+      ul > li::before { content: "▶"; position: absolute; left: -15px; top: 2px; font-size: 9px; color: var(--cl); }
+      .chain { padding: 0 10px 8px; font-size: 11px; color: #bdbdbd; }
       .chain ol { margin: 2px 0 0; padding-left: 18px; }
       .chain li { word-break: break-all; }
-      .chain .warn { color: var(--c); font-weight: 600; }
-      .ft { padding: 4px 12px 6px; font-size: 10px; color: #888; border-top: 1px solid #eee; }
+      .chain .warn { color: var(--cl); font-weight: 700; }
+      .ft { padding: 4px 10px 6px; font-size: 10px; color: #8a8a8a; border-top: 2px dashed #333; }
       /* Label only: one line. */
-      .tip.label { min-width: 0; border-radius: 8px; border-left-width: 5px; }
-      .tip.label .hd { padding: 6px 10px; gap: 9px; align-items: baseline; }
-      .tip.label .badge { text-transform: none; letter-spacing: 0; }
-      .tip.label .dom { font-weight: 600; }
-      .tip.label .ft { padding: 3px 10px 5px; }
+      .tip.label { min-width: 0; }
+      .tip.label .hd { padding: 6px 8px; border-bottom: 0; }
+      .tip.label .dom { color: #fff; font-weight: 700; }
+      .tip.label .ft { padding: 3px 8px 5px; }
       /* Expanded details (from the small-frame badge): the whole address. */
       .tip.expanded .full { max-height: none; }
       /* Small frames (ads): only a badge; clicking it opens the details over the whole frame. */
-      .tip.compact { min-width: 0; border-radius: 8px; pointer-events: auto; cursor: pointer; }
-      .tip.compact .hd { padding: 4px 8px; flex-wrap: wrap; gap: 2px 8px; }
+      .tip.compact { min-width: 0; pointer-events: auto; cursor: pointer; }
+      .tip.compact .hd { padding: 4px 6px; border-bottom: 0; gap: 3px 8px; }
       .tip.compact:hover .hint { text-decoration: underline; }
-      .hint { font-size: 10px; color: #555; }
+      .hint { font-size: 10px; color: #c8c8c8; }
       .tip.expanded { pointer-events: auto; overflow-y: auto; max-width: none; min-width: 0; }
-      .close { display: block; margin: 2px 12px 8px auto; padding: 3px 10px; font: 12px system-ui, sans-serif;
-               border: 1px solid #111; border-radius: 6px; background: #111; color: #fff; cursor: pointer; }
-      .close:hover { background: #333; border-color: #333; }
+      .close { display: block; margin: 2px 10px 8px auto; padding: 3px 12px; font: 700 12px system-ui, sans-serif;
+               border: 2px solid #fff; border-radius: 6px; background: #fff; color: #000; cursor: pointer; }
+      .close:hover { background: #000; color: #fff; }
     </style>
     <div class="tip" role="tooltip" aria-live="polite"></div>`;
   const tip = shadow.querySelector('.tip');
@@ -97,12 +105,13 @@
   }
   ensureHost();
 
+  // c: level colour (label background, link outline); cl: brighter version for coloured text on black.
   const LEVELS = {
-    none:       { label: 'Likely safe',       c: '#1e8e3e', bg: '#e6f4ea' },
-    realClose:  { label: 'Real close button', c: '#1e8e3e', bg: '#e6f4ea' },
-    caution:    { label: 'Caution',           c: '#b06000', bg: '#fef7e0' },
-    suspicious: { label: 'Suspicious',        c: '#d93025', bg: '#fce8e6' },
-    danger:     { label: 'Likely dangerous',  c: '#a50e0e', bg: '#f9d6d3' },
+    none:       { label: 'Likely safe',       c: '#1e8e3e', cl: '#4cd17a', bg: '#e6f4ea' },
+    realClose:  { label: 'Real close button', c: '#1e8e3e', cl: '#4cd17a', bg: '#e6f4ea' },
+    caution:    { label: 'Caution',           c: '#b06000', cl: '#f5a623', bg: '#fef7e0' },
+    suspicious: { label: 'Suspicious',        c: '#d93025', cl: '#ff6a5c', bg: '#fce8e6' },
+    danger:     { label: 'Likely dangerous',  c: '#a50e0e', cl: '#ff4d42', bg: '#f9d6d3' },
   };
 
   function esc(s) {
@@ -145,6 +154,7 @@
     const expanded = tipMode === 'expanded';
     const detailed = expanded || settings.verboseTooltip !== false;
     tip.style.setProperty('--c', lv.c);
+    tip.style.setProperty('--cl', lv.cl);
     tip.style.setProperty('--bg', lv.bg);
     tip.classList.toggle('expanded', expanded);
     tip.classList.toggle('label', !detailed);
@@ -157,10 +167,10 @@
       const from = a.isShortener ? `${siteOf(a.url)} → ` : '';
       const d = destinationOf(a);
       const dest = chain && chain.checking ? `${siteOf(a.url)} → …` : from + middleCut(d.name) + (a.unknownDest && a.hops ? ` (${a.hops}+ hops)` : '');
-      html = `<div class="hd"><span class="badge">${safe ? '✓' : '⚠'} ${esc(lv.label)}</span><span class="dom">${esc(dest)}</span></div>`;
+      html = `<div class="hd"><span class="badge">${safe ? '✓' : '⚠'} ${esc(lv.label)}</span><span class="dom">${esc(dest)}</span>${meterHtml(a)}</div>`;
     } else {
       const reasons = a.reasons.filter((r) => r.points > 0 || INFO_IDS.includes(r.id));
-      html = `<div class="hd"><span class="badge">${esc(lv.label)}</span></div>
+      html = `<div class="hd"><span class="badge">${esc(lv.label)}</span>${meterHtml(a)}</div>
         <div class="dest"><div class="lbl">Actually goes to</div><div class="dom">${esc(destinationOf(a).name)}</div>${destinationOf(a).note ? `<div class="note">${esc(destinationOf(a).note)}</div>` : ''}</div>
         <div class="full">${esc(a.resolvedUrl || a.url)}</div>`;
       if (reasons.length) html += `<ul>${reasons.slice(0, expanded ? reasons.length : 5).map((r) => `<li>${esc(r.text)}</li>`).join('')}</ul>`;
@@ -172,6 +182,17 @@
     }
     if (expanded) html += '<button class="close" type="button">Close</button>';
     tip.innerHTML = html;
+  }
+
+  /**
+   * RISK meter, game style: 6 blocks, one per point of the score (6+ = full, "Likely dangerous").
+   * Trusted links, links back to the same site and real close buttons show an empty meter.
+   */
+  const METER_BLOCKS = 6;
+  function meterHtml(a) {
+    const n = a.trusted || a.sameSite || a.realClose ? 0 : Math.max(0, Math.min(METER_BLOCKS, Math.round(a.score || 0)));
+    const blocks = Array.from({ length: METER_BLOCKS }, (_, i) => `<i${i < n ? ' class="on"' : ''}></i>`).join('');
+    return `<span class="meter" role="img" aria-label="Risk ${n} of ${METER_BLOCKS}"><b>RISK</b>${blocks}</span>`;
   }
 
   /** Badge only: the level and how to see the details. Used when the full tooltip can't fit. */

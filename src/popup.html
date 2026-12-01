@@ -3,54 +3,68 @@
 <head>
 <meta charset="utf-8">
 <style>
-  /* Black-and-white theme. Colour is used only for warnings and results:
-     green / orange / red levels, red errors, green success. */
-  body { width: 300px; margin: 0; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #111; background: #fff; accent-color: #111; }
-  header { padding: 12px 14px; background: #000; color: #fff; }
+  /* Dark style, matching the tooltip: black background, white text and white dividers, inverse
+     (white) buttons. Colour only for warnings and results: the level label, RISK meter and
+     markers in the link check, red errors, green success. */
+  body { width: 300px; margin: 0; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #f2f2f2; background: #000;
+         accent-color: #fff; color-scheme: dark; }
+  header { padding: 12px 14px; background: #000; color: #fff; border-bottom: 3px solid #fff; }
   header h1 { font-size: 15px; margin: 0; letter-spacing: .01em; }
   header p { margin: 2px 0 0; font-size: 11px; color: #fff; }
-  main { padding: 8px 14px 4px; }
+  main { padding: 8px 12px 4px; }
   label { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0; cursor: pointer; }
   input[type=checkbox] { margin-top: 2px; }
   /* Option row: the option, plus an (i) that shows its description on hover or keyboard focus. */
   .opt { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin: 10px 0; position: relative; }
   .opt label { margin: 0; }
-  .info { flex: none; position: relative; width: 15px; height: 15px; margin-top: 1px; border: 1px solid #999; border-radius: 50%;
-          color: #666; font: 600 10px/15px Georgia, "Times New Roman", serif; font-style: italic; text-align: center;
+  .info { flex: none; position: relative; width: 15px; height: 15px; margin-top: 1px; border: 1px solid #888; border-radius: 50%;
+          color: #bbb; font: 600 10px/15px Georgia, "Times New Roman", serif; font-style: italic; text-align: center;
           text-transform: none; letter-spacing: 0; cursor: help; box-sizing: border-box; line-height: 13px; }
-  .info:hover, .info:focus { color: #fff; background: #111; border-color: #111; outline: none; }
+  .info:hover, .info:focus { color: #000; background: #fff; border-color: #fff; outline: none; }
   .bubble { display: none; position: absolute; right: -2px; top: calc(100% + 6px); width: 230px; z-index: 10;
-            padding: 7px 9px; border-radius: 6px; background: #111; color: #fff; box-shadow: 0 4px 14px rgba(0,0,0,.25);
+            padding: 7px 9px; border-radius: 6px; background: #fff; color: #000; box-shadow: 0 4px 14px rgba(0,0,0,.5);
             font: 400 11px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; font-style: normal; text-align: left;
             text-transform: none; letter-spacing: 0; }
   .info:hover .bubble, .info:focus .bubble { display: block; }
   .up .bubble { top: auto; bottom: calc(100% + 6px); } /* near the bottom: open upwards */
   h2.opt { margin: 16px 0 4px; align-items: center; }
-  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #111; margin: 16px 0 4px; padding-top: 10px; border-top: 1px solid #e5e5e5; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #fff; margin: 16px 0 4px; padding-top: 10px; border-top: 3px solid #fff; }
   .row { display: flex; gap: 6px; margin: 6px 0 4px; }
-  .row input { flex: 1; min-width: 0; padding: 5px 6px; font: inherit; color: #111; border: 1px solid #bbb; border-radius: 6px; margin: 0; }
-  .row input:focus { outline: none; border-color: #111; box-shadow: 0 0 0 1px #111; }
-  button { padding: 5px 10px; border: 1px solid #111; border-radius: 6px; background: #111; color: #fff; cursor: pointer; font: inherit; }
-  button:hover { background: #333; border-color: #333; }
-  button:focus-visible { outline: 2px solid #111; outline-offset: 2px; }
-  button:disabled { background: #888; border-color: #888; cursor: default; }
+  .row input { flex: 1; min-width: 0; padding: 5px 7px; font: inherit; color: #fff; background: #111; border: 2px solid #fff; border-radius: 6px; margin: 0; }
+  .row input::placeholder { color: #888; }
+  .row input:focus { outline: none; box-shadow: 0 0 0 2px #777; }
+  button { padding: 5px 10px; border: 2px solid #fff; border-radius: 6px; background: #fff; color: #000; cursor: pointer; font: 700 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button:hover { background: #000; color: #fff; }
+  button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  button:disabled { background: #555; border-color: #555; color: #ccc; cursor: default; }
   button.small { padding: 2px 8px; font-size: 12px; }
-  #out { font-size: 12px; margin: 6px 0 10px; }
-  #out b { display: block; }
-  #out ul { margin: 4px 0; padding-left: 18px; }
-  #out button { margin-top: 4px; }
+  /* Link check result: a mini version of the tooltip. */
+  #out { font-size: 12px; margin: 8px 0 10px; }
+  .card { background: #000; color: #f2f2f2; border: 3px solid #fff; outline: 3px solid #555; outline-offset: 0; border-radius: 10px; overflow: hidden; margin: 0 2px; }
+  .card .chd { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 3px solid #fff; }
+  .card .bdg { font-weight: 800; font-size: 12px; color: #fff; padding: 2px 8px 3px; border-radius: 4px; white-space: nowrap; }
+  .card .mtr { margin-left: auto; display: inline-flex; gap: 2px; align-items: center; font-size: 9px; font-weight: 800; letter-spacing: .08em; color: #a8a8a8; }
+  .card .mtr b { margin-right: 4px; }
+  .card .mtr i { width: 6px; height: 9px; background: #333; display: inline-block; }
+  .card .cb { padding: 6px 9px 8px; }
+  .card .lbl { color: #9a9a9a; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
+  .card .dom { color: #fff; font-size: 14px; font-weight: 800; word-break: break-all; }
+  .card ul { list-style: none; margin: 4px 0 0; padding: 0 0 0 14px; }
+  .card li { position: relative; margin: 2px 0; }
+  .card li::before { content: "▶"; position: absolute; left: -13px; top: 2px; font-size: 8px; color: var(--cl); }
+  .card .trust { margin: 0 9px 9px; }
   #trusted { list-style: none; margin: 4px 0 8px; padding: 0; max-height: 120px; overflow-y: auto; }
-  #trusted li { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; border-bottom: 1px solid #f0f0f0; word-break: break-all; }
-  #trusted li button { background: none; border: 0; color: #666; padding: 0 4px; font-size: 15px; line-height: 1; }
-  #trusted li button:hover { color: #111; background: none; }
+  #trusted li { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; border-bottom: 1px solid #333; word-break: break-all; }
+  #trusted li button { background: none; border: 0; color: #aaa; padding: 0 4px; font-size: 15px; line-height: 1; }
+  #trusted li button:hover { color: #fff; background: none; }
   #trusted .empty { color: #888; font-size: 12px; border: 0; }
-  .msg { font-size: 11px; color: #a50e0e; min-height: 1em; }
-  .status { font-size: 12px; color: #444; margin: 4px 0; }
-  .status.err { color: #a50e0e; }
-  .status.ok { color: #1e8e3e; }
-  button.link { background: none; border: 0; color: #111; text-decoration: underline; padding: 5px 4px; }
-  button.link:hover { background: none; color: #555; }
-  footer { padding: 6px 14px 10px; font-size: 10px; color: #888; border-top: 1px solid #eee; }
+  .msg { font-size: 11px; color: #ff6a5c; min-height: 1em; }
+  .status { font-size: 12px; color: #bbb; margin: 4px 0; }
+  .status.err { color: #ff6a5c; }
+  .status.ok { color: #4cd17a; }
+  button.link { background: none; border: 0; color: #fff; text-decoration: underline; padding: 5px 4px; font-weight: 400; }
+  button.link:hover { background: none; color: #aaa; }
+  footer { padding: 6px 14px 10px; font-size: 10px; color: #888; border-top: 3px solid #fff; }
 </style>
 </head>
 <body>

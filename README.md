@@ -173,8 +173,14 @@ that the extension adds in the browser are not included.
     Short links show where they start and end (`bit.ly → parcel-check.pages.dev`, or `bit.ly → example.net (5+ hops)` at the
     hop limit). Long names are cut in the middle so both ends stay visible (`secure-account-v…-login-update.com`).
   * Levels: **Likely safe** (green), **Caution** (orange), **Suspicious** / **Likely dangerous** (red), **Real close button** (green).
-* **Popup:** black-and-white design; colour is used only for warnings and results. Each option's explanation is behind
-  an ⓘ (shown on hover or keyboard focus), so the popup stays short.
+  * **Look:** a black card with a double white border, rounded corners and a soft drop shadow. The level title is bold white
+    on the level colour, and a game-style **RISK** meter (6 blocks, one per point of the score; full = score 6+, "Likely
+    dangerous") sits next to it in both modes. Reason markers (▶) and notes use brighter versions of the level colours so they
+    read well on black. The full address is in a monospace font, which makes look-alike characters easier to spot.
+* **Popup:** the same dark style: black background, white text, white dividers, inverse (white) buttons, white checkboxes.
+  The **Check a link** result is shown as a mini tooltip card (level, RISK meter, "Actually goes to", reasons, and the
+  **I trust …** button). Colour is used only for warnings and results. Each option's explanation is behind an ⓘ (shown on
+  hover or keyboard focus), so the popup stays short.
 * **Highlight links on hover** (popup checkbox, checked by default): outlines the link you point at in the colour of its tooltip: solid red = likely dangerous, dashed red = suspicious, dotted amber = caution, green = real close button. The outline comes from the tooltip's own final result (after unshortening too), so the two always agree, and it is removed when the pointer leaves. Unchecked, only tooltips are shown, and real close buttons stay quiet. A close button counts as real when it stays on the page (`javascript:void(0)` or `#`, with no inline `onclick` that opens another page). Handlers added by page scripts can't be seen, so green means "doesn't link anywhere", not a guarantee. The page's own styling is saved and restored.
 * **Small frames**: when the full tooltip can't be shown completely (typically inside an ad frame), only a badge appears, e.g. "⚠ Likely dangerous · Click for details". **Clicking the badge** opens the full details over the frame, with a **Close** button; **Esc** or a click outside also closes them. The click on the badge isn't passed to the page, so an ad doesn't count it. The badge disappears as soon as the cursor is anywhere other than the link, the badge, or the narrow strip of gap leading from the link to the badge. The cursor position is checked on every mouse move, because Chrome doesn't always send enter/leave events (e.g. when the cursor leaves an iframe). Sizes are measured with `visualViewport`, which also follows pinch-zoom.
 * **Trusted sites**: links whose final destination is a trusted site (or one of its subdomains) are never flagged. Add sites in the popup, or click **I trust …** after checking a link. Trusting a redirector (e.g. `google.com`) does not trust the sites it forwards to.

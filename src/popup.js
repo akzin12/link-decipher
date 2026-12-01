@@ -18,6 +18,8 @@ chrome.storage.sync.get({ highlightMode: 'hover' }, (s) => {
 
 const LABELS = { none: 'Likely safe', caution: 'Caution', suspicious: 'Suspicious link', danger: 'Likely dangerous' };
 const COLORS = { none: '#1e8e3e', caution: '#b06000', suspicious: '#d93025', danger: '#a50e0e' };
+// Brighter versions for coloured text and meter blocks on black (same as the tooltip).
+const BRIGHT = { none: '#4cd17a', caution: '#f5a623', suspicious: '#ff6a5c', danger: '#ff4d42' };
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -85,10 +87,16 @@ function check() {
   const a = LinkRules.applyTrust(LinkRules.analyze(v, ''), trusted);
   const dest = LinkRules.destinationOf(a);
   const reasons = a.reasons.filter((r) => r.points > 0 || r.id === 'embedded-redirect' || r.id === 'trusted');
-  out.innerHTML = `<b style="color:${COLORS[a.level]}">${LABELS[a.level]} (score ${a.score})</b>
-    Goes to <b style="display:inline">${esc(dest || '?')}</b>
-    ${reasons.length ? `<ul>${reasons.map((r) => `<li>${esc(r.text)}</li>`).join('')}</ul>` : ''}
-    ${dest && !a.trusted && a.level !== 'none' ? `<button class="small" id="trustThis">I trust ${esc(dest)}</button>` : ''}`;
+  // Shown like the tooltip: level label, RISK meter (6 blocks = score 6+), destination, reasons.
+  const blocks = a.trusted ? 0 : Math.max(0, Math.min(6, a.score));
+  const meter = Array.from({ length: 6 }, (_, i) => `<i${i < blocks ? ` style="background:${BRIGHT[a.level]}"` : ''}></i>`).join('');
+  out.innerHTML = `<div class="card" style="--cl:${BRIGHT[a.level]}">
+      <div class="chd"><span class="bdg" style="background:${COLORS[a.level]}">${LABELS[a.level].replace(' link', '')}</span>
+        <span class="mtr" role="img" aria-label="Risk ${blocks} of 6 (score ${a.score})"><b>RISK</b>${meter}</span></div>
+      <div class="cb"><div class="lbl">Actually goes to</div><div class="dom">${esc(dest || '?')}</div>
+        ${reasons.length ? `<ul>${reasons.map((r) => `<li>${esc(r.text)}</li>`).join('')}</ul>` : ''}</div>
+      ${dest && !a.trusted && a.level !== 'none' ? `<button class="small trust" id="trustThis">I trust ${esc(dest)}</button>` : ''}
+    </div>`;
   const btn = document.getElementById('trustThis');
   if (btn) btn.addEventListener('click', async () => { await addTrusted(dest); check(); });
 }

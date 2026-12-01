@@ -494,3 +494,33 @@ Testing
 - 41 unit tests pass; badge, suffix-list and timing browser checks pass.
 - Both modes previewed in headless Chrome for 7 cases (look-alike, short link to a risky page,
   tracker redirect, hop limit, safe link, real close button, long name).
+
+
+Step 21 - Dark style for the tooltip and popup, with a RISK meter
+Date: 2026-12-01   Commit: (see git log: "Dark tooltip and popup")
+
+Why
+- The user wanted the tooltip in a black-and-white theme; plain options (light / dark / black
+  header) and game-like pixel options were previewed side by side. The user chose the retro dark
+  style, with the regular font (bold level titles) instead of pixel fonts, rounded corners and
+  the original soft drop shadow.
+
+What changed
+- Tooltip (content.js): black card, double white border, 10 px rounded corners, soft shadow.
+  Bold level title in white on the level colour (green / orange / red unchanged). RISK meter:
+  6 blocks filled by the score (6+ = full), empty for trusted sites, same-site links and real
+  close buttons; shown in both modes. Reason markers (▶) and notes use brighter versions of the
+  level colours for contrast on black; the address uses a monospace font. Small-frame badge and
+  expanded details use the same style (white Close button).
+- Popup (popup.html / popup.js): same dark style: black background, white text and dividers,
+  inverse white buttons, white checkboxes, dark text boxes, white (i) bubbles, brighter green/red
+  messages. The "Check a link" result is a mini tooltip card (level, RISK meter, destination,
+  reasons, "I trust ..." button).
+- Demo page title uses a plain hyphen (user edit).
+- README: tooltip look and popup style.
+
+Testing
+- Both tooltip modes previewed in headless Chrome for 7 cases; popup previewed with a dangerous
+  and a safe link check.
+- Popup checks pass (settings, link check, trust button, trusted list, rule updates, suffix list);
+  badge, suffix-list and timing checks pass; 41 unit tests pass.
