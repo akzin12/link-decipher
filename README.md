@@ -266,4 +266,5 @@ Don't evaluate with an update applied: its reported-phishing list comes from the
   component, not the link (`linkFrom(e.target)` in `content.js`), so no tooltip appears. Fix: find the real `<a>` in the
   event's `composedPath()` for hover, focus and the outline. This works for open shadow DOM; links in closed shadow DOM
   can't be reached by any extension.
-
+* **detect the script in pdf/doc etc.:** Add that functionality 
+* **future model adaption?:**Likely future, there will be local models that can be use to refine the rules locally?
